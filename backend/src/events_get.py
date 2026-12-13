@@ -1,16 +1,17 @@
-"""GET /api/activities (GET担当)。"""
+"""活動一覧と活動詳細を取得する API (GET担当)。"""
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
+from fastapi.responses import JSONResponse
 
 import store
-from errors import VALIDATION_ERROR_BODY
-from schemas import MONTH_PATTERN, ActivityList, ApiError
+from errors import NOT_FOUND_BODY, VALIDATION_ERROR_BODY
+from schemas import MONTH_PATTERN, ActivityDetail, ActivityList, ApiError
 
 router = APIRouter(tags=["活動予定"])
 
-EXAMPLE = {
+LIST_EXAMPLE = {
     "month": "2027-01",
     "time_zone": "Asia/Tokyo",
     "items": [
@@ -41,6 +42,16 @@ EXAMPLE = {
     ],
     "notes": [{"date": "2027-01-08", "label": "活動準備日"}],
 }
+DETAIL_EXAMPLE = {
+    **LIST_EXAMPLE["items"][1],
+    "description": "地域の団体と交流するイベントに参加します。",
+    "participant_note": "会場の正面入口に集合してください。",
+    "official_event_url": "https://example.com/events/exchange-festival",
+    "google_calendar": {
+        "status": "registered",
+        "event_url": "https://calendar.google.com/calendar/event?eid=example",
+    },
+}
 
 
 @router.get(
@@ -53,7 +64,7 @@ EXAMPLE = {
     responses={
         200: {
             "description": "月間の活動一覧。予定や注記がない場合は対応する配列が空。",
-            "content": {"application/json": {"example": EXAMPLE}},
+            "content": {"application/json": {"example": LIST_EXAMPLE}},
         },
         422: {
             "model": ApiError,
@@ -71,3 +82,32 @@ async def get_activities(
     )],
 ) -> dict[str, Any]:
     return await store.list_month_activities(request.scope["env"], month)
+
+
+@router.get(
+    "/api/activities/{activity_id}",
+    summary="活動詳細を取得",
+    description="予定の全開催日、会場、参加案内、公式URL、共有カレンダーの連携状況を返します。",
+    response_model=ActivityDetail,
+    # 会場の任意項目は、登録されているものだけを返す。
+    response_model_exclude_unset=True,
+    responses={
+        200: {
+            "description": "活動詳細。",
+            "content": {"application/json": {"example": DETAIL_EXAMPLE}},
+        },
+        404: {
+            "model": ApiError,
+            "description": "指定された予定が見つからない。",
+            "content": {"application/json": {"example": NOT_FOUND_BODY}},
+        },
+    },
+)
+async def get_activity(
+    request: Request,
+    activity_id: Annotated[str, Path(description="予定のID。", examples=[DETAIL_EXAMPLE["id"]])],
+) -> Any:
+    activity = await store.get_activity(request.scope["env"], activity_id)
+    if activity is None:
+        return JSONResponse(NOT_FOUND_BODY, status_code=404)
+    return activity

@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
-from errors import FORBIDDEN_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
+from errors import FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
 from schemas import (
     MONTH_PATTERN,
     ActivityDetail,
@@ -247,7 +247,7 @@ FORBIDDEN = response(
 NOT_FOUND = response(
     "指定された予定または調整回が見つからない。",
     ApiError,
-    error("not_found", "指定されたデータが見つかりません。"),
+    NOT_FOUND_BODY,
 )
 VALIDATION_ERROR = response(
     "入力が仕様と一致しない。",
@@ -310,19 +310,10 @@ def operation(
     return spec
 
 
-ACTIVITIES = "活動予定（仕様案）"
 SCHEDULING = "日程調整（仕様案）"
 REGISTRATION = "日程登録（仕様案）"
 
 PLANNED_PATHS = {
-    "/api/activities/{activity_id}": {
-        "get": operation(
-            ACTIVITIES, "活動詳細", "予定の全開催日、当日の案内、公式URL、共有カレンダーの連携結果を取得する。",
-            "get_activity",
-            {"200": response("活動詳細。", ActivityDetail, EVENT_DETAIL), "404": NOT_FOUND},
-            parameters=(id_parameter("activity_id", EVENT["id"]),),
-        ),
-    },
     "/api/scheduling": {
         "get": operation(
             SCHEDULING, "月間の調整回一覧", "対象月の調整回を取得する。",

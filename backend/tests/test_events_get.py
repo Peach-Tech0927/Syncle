@@ -1,4 +1,4 @@
-"""GET /api/activities のテスト。
+"""GET /api/activities と GET /api/activities/{activity_id} のテスト。
 
 main.py は Workers 専用の `workers` モジュールをimportするため、テストでは使わず、
 events_get のルーターだけを載せた小さなFastAPIアプリで確認する。
@@ -170,3 +170,69 @@ def test_openapi_matches_actual_responses(client):
         for status, response in operation["responses"].items()
     }
     assert schemas == {"200": "ActivityList", "422": "ApiError"}
+
+
+def get_detail(client, activity_id):
+    response = client.get(f"/api/activities/{activity_id}")
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_detail_returns_all_occurrences_and_guidance(client):
+    """月をまたぐ予定でも全開催日を返し、カレンダーのリンクは最初の開催日のものにする。"""
+    assert get_detail(client, "evt_multi_day") == {
+        "id": "evt_multi_day", "kind": "event", "title": "地域交流フェスティバル", "status": "confirmed",
+        "location": {"type": "external_venue", "venue": "市民交流センター"},
+        "occurrences": [
+            {
+                "date": "2027-02-28",
+                "starts_at": "2027-02-28T14:00:00+09:00",
+                "ends_at": "2027-02-28T16:00:00+09:00",
+            },
+            {"date": "2027-03-01", "starts_at": None, "ends_at": None},
+        ],
+        "description": "地域の団体と交流するイベントに参加します。",
+        "participant_note": "会場の正面入口に集合してください。",
+        "official_event_url": "https://example.com/events/exchange-festival",
+        "google_calendar": {
+            "status": "registered", "event_url": "https://calendar.google.com/calendar/event?eid=day1",
+        },
+    }
+
+
+def test_detail_location_matches_list(client):
+    for item in get_month(client, "2027-02")["items"]:
+        assert get_detail(client, item["id"])["location"] == item["location"]
+
+
+def test_detail_without_optional_values(client):
+    body = get_detail(client, "act_no_room")
+    for key in ("location", "description", "participant_note", "official_event_url", "google_calendar"):
+        assert body[key] is None
+
+
+@pytest.mark.parametrize("change, expected", [
+    ("UPDATE calendar_event_syncs SET status = 'pending' WHERE occurrence_id = 'occ_multi_day_2'", "pending"),
+    ("DELETE FROM calendar_event_syncs WHERE occurrence_id = 'occ_multi_day_2'", "pending"),
+    ("UPDATE calendar_event_syncs SET status = 'failed' WHERE occurrence_id = 'occ_multi_day_2'", "failed"),
+])
+def test_calendar_is_registered_only_when_all_occurrences_are(client, change, expected):
+    client.db.execute(change)
+    assert get_detail(client, "evt_multi_day")["google_calendar"] == {"status": expected, "event_url": None}
+
+
+def test_activity_without_occurrences(client):
+    client.db.execute(
+        "INSERT INTO activities (id, kind, title, status) VALUES ('evt_no_date', 'event', '日程未定', 'confirmed')"
+    )
+    body = get_detail(client, "evt_no_date")
+    assert body["occurrences"] == []
+    assert body["google_calendar"] is None
+
+
+def test_unknown_activity_returns_404(client):
+    response = client.get("/api/activities/missing")
+    assert response.status_code == 404
+    assert response.json() == {
+        "error": {"code": "not_found", "message": "指定されたデータが見つかりません。"},
+    }

@@ -126,6 +126,32 @@ class ActivityList(BaseModel):
     notes: list[CalendarNote]
 
 
+class GoogleCalendar(BaseModel):
+    status: Literal["pending", "registered", "failed"]
+    event_url: HttpUrl | None = Field(description="登録済みの予定を開く URL。")
+
+
+class ActivityDetailContent(BaseModel):
+    description: str | None
+    participant_note: str | None
+    official_event_url: HttpUrl | None
+    google_calendar: GoogleCalendar | None = Field(description="共有カレンダー連携の対象外なら null。")
+
+
+class ScheduledActivityDetail(ScheduledActivitySummary, ActivityDetailContent):
+    pass
+
+
+class EventDetail(EventSummary, ActivityDetailContent):
+    pass
+
+
+class ActivityDetail(RootModel[
+    Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
+]):
+    pass
+
+
 class ErrorDetail(BaseModel):
     code: str
     message: str

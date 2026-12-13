@@ -11,6 +11,7 @@ def error_body(code: str, message: str) -> dict:
 
 
 VALIDATION_ERROR_BODY = error_body("validation_error", "入力内容を確認してください。")
+NOT_FOUND_BODY = error_body("not_found", "指定されたデータが見つかりません。")
 UNAUTHORIZED_BODY = error_body("unauthenticated", "運営ページでログインしてください。")
 FORBIDDEN_BODY = error_body("forbidden", "この操作を行う権限がありません。")
 
