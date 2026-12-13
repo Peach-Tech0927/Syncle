@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
 from pydantic.json_schema import models_json_schema
 
-from errors import VALIDATION_ERROR_BODY
+from errors import FORBIDDEN_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
 from schemas import (
     MONTH_PATTERN,
     ActivityClassroom,
@@ -44,15 +44,6 @@ class ActivityDetail(RootModel[
     Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
 ]):
     pass
-
-
-class OrganizerPermissions(BaseModel):
-    access_scheduling: bool
-
-
-class OrganizerIdentity(BaseModel):
-    email: str = Field(json_schema_extra={"format": "email"})
-    permissions: OrganizerPermissions
 
 
 class CycleSummary(BaseModel):
@@ -303,12 +294,12 @@ def error(code, message, **details):
 UNAUTHORIZED = response(
     "Workerに届いた認証情報が無効または期限切れ。",
     ApiError,
-    error("unauthenticated", "運営ページでログインしてください。"),
+    UNAUTHORIZED_BODY,
 )
 FORBIDDEN = response(
     "運営権限、またはこの調整回への回答権限が不足している。",
     ApiError,
-    error("forbidden", "この操作を行う権限がありません。"),
+    FORBIDDEN_BODY,
 )
 NOT_FOUND = response(
     "指定された予定または調整回が見つからない。",
@@ -377,7 +368,6 @@ def operation(
 
 
 ACTIVITIES = "活動予定（仕様案）"
-IDENTITY = "運営認証（仕様案）"
 SCHEDULING = "日程調整（仕様案）"
 REGISTRATION = "日程登録（仕様案）"
 
@@ -388,15 +378,6 @@ PLANNED_PATHS = {
             "get_activity",
             {"200": response("活動詳細。", ActivityDetail, EVENT_DETAIL), "404": NOT_FOUND},
             parameters=(id_parameter("activity_id", EVENT["id"]),),
-        ),
-    },
-    "/api/me": {
-        "get": operation(
-            IDENTITY, "ログイン中の運営メンバー", "Cloudflare Access の認証情報から本人を特定する。",
-            "get_organizer_identity",
-            {"200": response("メールアドレスと権限。", OrganizerIdentity,
-                             {"email": "organizer@example.com", "permissions": {"access_scheduling": True}})},
-            organizer=True,
         ),
     },
     "/api/scheduling": {
@@ -566,7 +547,7 @@ PLANNED_PATHS = {
 }
 
 API_MODELS = (
-    ActivityDetail, OrganizerIdentity, CycleList, CycleSetup, OpenCycle,
+    ActivityDetail, CycleList, CycleSetup, OpenCycle,
     CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, RegisterActivity, ApiError,
 )
 
