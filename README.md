@@ -15,6 +15,7 @@
 (cd frontend && npm ci && npm run build)
 cd backend
 uv sync --locked
+uv run --locked pywrangler d1 migrations apply DB --local
 uv run --locked pywrangler dev --local
 ```
 
@@ -25,7 +26,7 @@ uv run --locked pywrangler dev --local
 | URL | 確認内容 |
 | --- | --- |
 | `http://127.0.0.1:8787/` | 「対面活動自動化 bot」の初期画面が表示される |
-| `http://127.0.0.1:8787/docs` | Swagger UI で API の仕様案を確認し、実装済みのヘルスチェックを試せる |
+| `http://127.0.0.1:8787/docs` | Swagger UI で API の仕様案を確認し、実装済みの API を試せる |
 | `http://127.0.0.1:8787/openapi.json` | OpenAPI 仕様を取得できる |
 | `http://127.0.0.1:8787/health` | API が `{"status":"ok"}` を返す |
 | `http://127.0.0.1:8787/health/db` | Worker が D1 に `SELECT 1` を実行し、`{"status":"ok"}` を返す |
@@ -52,7 +53,7 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 (cd frontend && npm run test:integration)
 ```
 
-マイグレーションテストは毎回空のローカル D1 を作ります。比較先にマイグレーションがある場合は、そのスキーマにデータを保存してから更新し、データが残ることも検証します。Playwright は `127.0.0.1:8788` でテスト用の Worker を起動します。
+マイグレーションテストは毎回空のローカル D1 を作ります。比較先にマイグレーションがある場合は、そのスキーマにデータを保存してから更新し、データが残ることも検証します。Playwright は空のローカル D1 にマイグレーションと `backend/tests/seed.sql` を適用し、`127.0.0.1:8788` でテスト用の Worker を起動します。
 
 ## Cron Triggers と Web Push の設定
 

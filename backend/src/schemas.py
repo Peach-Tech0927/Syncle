@@ -1,0 +1,82 @@
+"""実装済みのルートと仕様案（planned_api.py）で共有する API の型。"""
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
+
+# 年は 0001〜9999、月は 01〜12。\d は全角数字にも一致するため [0-9] を使う。
+MONTH_PATTERN = (
+    r"^([0-9]{3}[1-9]|[0-9]{2}[1-9]0|[0-9][1-9]00|[1-9]000)"
+    r"-(0[1-9]|1[0-2])$"
+)
+Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
+
+
+class ActivityClassroom(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    venue: str = Field(pattern=r"^[0-9]+$", description="「号館」を除いた建物番号。", examples=["9"])
+    room: str = Field(pattern=r"^[0-9]+$", description="「号室」を除いた教室番号。", examples=["405"])
+
+
+class Classroom(BaseModel):
+    type: Literal["classroom"]
+    venue: str
+    room: str
+
+
+class ExternalVenue(BaseModel):
+    type: Literal["external_venue"]
+    venue: str
+    area: str | None = None
+    address: str | None = None
+    map_url: HttpUrl | None = None
+
+
+Location = Annotated[Classroom | ExternalVenue, Field(discriminator="type")]
+
+
+class Occurrence(BaseModel):
+    date: date
+    starts_at: AwareDatetime | None
+    ends_at: AwareDatetime | None
+
+
+class ActivitySummary(BaseModel):
+    id: str
+    title: str
+    status: Literal["confirmed", "completed"]
+    occurrences: list[Occurrence]
+
+
+class ScheduledActivitySummary(ActivitySummary):
+    kind: Literal["activity"]
+    location: ActivityClassroom | None
+
+
+class EventSummary(ActivitySummary):
+    kind: Literal["event"]
+    location: Location | None
+
+
+class CalendarNote(BaseModel):
+    date: date
+    label: str
+
+
+class ActivityList(BaseModel):
+    month: Month
+    time_zone: Literal["Asia/Tokyo"]
+    items: list[Annotated[ScheduledActivitySummary | EventSummary, Field(discriminator="kind")]]
+    notes: list[CalendarNote]
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    activity_id: str | None = Field(default=None, description="二重掲載の際に返す既存の予定ID。")
+
+
+class ApiError(BaseModel):
+    error: ErrorDetail
