@@ -34,8 +34,7 @@ def _event_days(event: RegisterEvent) -> list[Occurrence]:
         if start is None and end is None:
             days.append(day)
             continue
-        # 日時は秒単位で保存するため、秒未満を含む入力は受け付けない。
-        if start is None or end is None or start >= end or start.microsecond or end.microsecond:
+        if start is None or end is None or start >= end:
             raise _invalid()
         start, end = start.astimezone(JST), end.astimezone(JST)
         if start.date() != day.date or end.date() != day.date:

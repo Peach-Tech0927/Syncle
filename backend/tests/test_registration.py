@@ -220,13 +220,16 @@ class RegistrationTests(RegistrationCase):
             {**ACTIVITY_REGISTRATION, "occurrences": [TIMED]},
             {**EVENT_REGISTRATION, "official_event_url": "invalid"},
             {**EVENT_REGISTRATION, "occurrences": []},
+            # 秒未満は桁数によらず拒否する。7 桁目以降は datetime への変換で切り捨てられる。
+            {**EVENT_REGISTRATION, "occurrences": [{**TIMED, "starts_at": "2027-01-24T13:00:00.100+09:00",
+                                                    "ends_at": "2027-01-24T13:00:00.200+09:00"}]},
+            {**EVENT_REGISTRATION, "occurrences": [{**TIMED, "starts_at": "2027-01-24T13:00:00.0000001+09:00",
+                                                    "ends_at": "2027-01-24T13:00:01.0000001+09:00"}]},
         ):
             with self.subTest(data=data), self.assertRaises(ValidationError):
                 RegisterActivity.model_validate(data)
         for occurrence in ({**TIMED, "ends_at": None}, {**TIMED, "date": "2027-01-26"},
-                           {**TIMED, "ends_at": TIMED["starts_at"]},
-                           {**TIMED, "starts_at": "2027-01-24T13:00:00.100+09:00",
-                            "ends_at": "2027-01-24T13:00:00.200+09:00"}):
+                           {**TIMED, "ends_at": TIMED["starts_at"]}):
             await self.check_error(self.publish({**EVENT_REGISTRATION, "occurrences": [occurrence]}),
                                    422, "validation_error")
         await self.check_error(self.publish(key=" "), 422, "validation_error")

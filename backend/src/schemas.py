@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel, field_validator
 
 # 年は 0001〜9999、月は 01〜12。\d は全角数字にも一致するため [0-9] を使う。
 MONTH_PATTERN = (
@@ -41,6 +41,16 @@ class Occurrence(BaseModel):
     date: date
     starts_at: AwareDatetime | None
     ends_at: AwareDatetime | None
+
+    @field_validator("starts_at", "ends_at", mode="before")
+    @classmethod
+    def reject_fractional_seconds(cls, value):
+        # 日時は秒単位で保存する。datetime はマイクロ秒より細かい桁を切り捨てるため、変換前の値で秒未満を拒否する。
+        if isinstance(value, str) and ("." in value or "," in value):
+            raise ValueError("秒未満は指定できません。")
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError("秒未満は指定できません。")
+        return value
 
 
 class ActivitySummary(BaseModel):
