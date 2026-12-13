@@ -45,11 +45,12 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 
 ## マージ前の CI
 
-`main` 宛ての PR では、型チェックとビルドの後に、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
+`main` 宛ての PR では、フロントエンドの型チェックとビルド、バックエンドの pytest を実行し、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
 
 ```sh
 (cd frontend && npm ci && npm run typecheck && npm run build && npx playwright install chromium)
-(cd backend && uv sync --locked && uv run --locked python scripts/check_d1_migrations.py origin/main)
+(cd backend && uv sync --locked && uv run --locked pytest)
+(cd backend && uv run --locked python scripts/check_d1_migrations.py origin/main)
 (cd frontend && npm run test:integration)
 ```
 
