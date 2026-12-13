@@ -24,7 +24,7 @@ async def _verify_signature(issuer: str, kid: str, data: bytes, signature: bytes
     from pyodide.ffi import to_js
     from workers import fetch
 
-    response = await fetch(f"{issuer}/cdn-cgi/access/certs", redirect="error")
+    response = await fetch(f"{issuer}/cdn-cgi/access/certs", redirect="manual")
     if not response.ok:
         return False
     certs = await response.json()
