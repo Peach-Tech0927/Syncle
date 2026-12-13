@@ -1,16 +1,19 @@
-import events_get
-
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from workers import asgi
 
+import events_get
+from errors import handle_validation_error
+
 app = FastAPI(
     title="対面活動自動化 bot",
-    description="「仕様案」と表示された操作は API の設計資料です。現在はヘルスチェックを実行できます。",
+    description="「仕様案」と表示された操作は API の設計資料です。それ以外の操作は実行できます。",
 )
 Default = asgi.entrypoint(app)
 
-app.include_router(events_get.router) 
+app.add_exception_handler(RequestValidationError, handle_validation_error)
+app.include_router(events_get.router)
 
 
 @app.get("/health")

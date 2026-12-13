@@ -1,57 +1,82 @@
-"""共有スキーマ(POST担当・GET担当で共通)。変更するときは相方に連絡する。"""
+"""実装済みのルートと仕様案（planned_api.py）で共有する API の型。"""
 
-import datetime as dt
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
 
-EventKind = Literal["activity", "event"]
-
-
-def format_location(
-    kind: EventKind,
-    *,
-    venue: str | int | None = None,
-    room: str | None = None,
-    location: str | None = None,
-) -> str | None:
-    """種別に応じた location 文字列を組み立てる。未設定の場合は None を返す。"""
-    if kind == "activity":
-        if venue is not None and room:
-            return f"{venue}-{room}"
-        return None
-
-    if kind == "event":
-        return location or None
-
-    return None
+# 年は 0001〜9999、月は 01〜12。\d は全角数字にも一致するため [0-9] を使う。
+MONTH_PATTERN = (
+    r"^([0-9]{3}[1-9]|[0-9]{2}[1-9]0|[0-9][1-9]00|[1-9]000)"
+    r"-(0[1-9]|1[0-2])$"
+)
+Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
 
 
-class EventCreate(BaseModel):
-    """POST /events で受け取る内容(入力チェックの追加はPOST担当)。"""
+class ActivityClassroom(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(description="活動名", examples=["定例ミーティング"])
-    date: dt.date = Field(description="開催日", examples=["2026-12-20"])
-    start_time: dt.time = Field(description="開始時刻", examples=["13:00:00"])
-    end_time: dt.time = Field(description="終了時刻", examples=["15:00:00"])
-    # ※ POST入力・DBでの保持形式の実装は後回し
+    venue: str = Field(pattern=r"^[0-9]+$", description="「号館」を除いた建物番号。", examples=["9"])
+    room: str = Field(pattern=r"^[0-9]+$", description="「号室」を除いた教室番号。", examples=["405"])
 
 
-class Event(BaseModel):
-    """GET /events が返す1件分。"""
+class Classroom(BaseModel):
+    type: Literal["classroom"]
+    venue: str
+    room: str
 
-    id: int = Field(description="登録された日程のID")
-    title: str = Field(description="活動名", examples=["定例ミーティング"])
-    date: dt.date = Field(description="開催日", examples=["2026-12-20"])
-    start_time: dt.time = Field(description="開始時刻", examples=["13:00:00"])
-    end_time: dt.time = Field(description="終了時刻", examples=["15:00:00"])
-    kind: EventKind = Field(
-        default="activity",
-        description="活動種別（対面活動: activity / イベント: event）",
-        examples=["activity"],
-    )
-    location: str | None = Field(
-        default=None,
-        description="会場情報。対面活動で教室設定ありは '{venue}-{room}'（例: '9-405'）、未設定は None。外部イベントは会場名（未設定は None）。",
-        examples=["9-405"],
-    )
+
+class ExternalVenue(BaseModel):
+    type: Literal["external_venue"]
+    venue: str
+    area: str | None = None
+    address: str | None = None
+    map_url: HttpUrl | None = None
+
+
+Location = Annotated[Classroom | ExternalVenue, Field(discriminator="type")]
+
+
+class Occurrence(BaseModel):
+    date: date
+    starts_at: AwareDatetime | None
+    ends_at: AwareDatetime | None
+
+
+class ActivitySummary(BaseModel):
+    id: str
+    title: str
+    status: Literal["confirmed", "completed"]
+    occurrences: list[Occurrence]
+
+
+class ScheduledActivitySummary(ActivitySummary):
+    kind: Literal["activity"]
+    location: ActivityClassroom | None
+
+
+class EventSummary(ActivitySummary):
+    kind: Literal["event"]
+    location: Location | None
+
+
+class CalendarNote(BaseModel):
+    date: date
+    label: str
+
+
+class ActivityList(BaseModel):
+    month: Month
+    time_zone: Literal["Asia/Tokyo"]
+    items: list[Annotated[ScheduledActivitySummary | EventSummary, Field(discriminator="kind")]]
+    notes: list[CalendarNote]
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    activity_id: str | None = Field(default=None, description="二重掲載の際に返す既存の予定ID。")
+
+
+class ApiError(BaseModel):
+    error: ErrorDetail

@@ -1,74 +1,75 @@
-import calendar
+"""D1 からのデータ取得。"""
+
 import datetime as dt
-from dataclasses import dataclass
+import json
+from typing import Any
 
-from schemas import Event, EventCreate
+JST = dt.timezone(dt.timedelta(hours=9), name="JST")
 
-
-@dataclass
-class MonthScheduleResponse:
-    month: str
-    items: list[Event]
-    notes: list[str]  # 注記の型が決まっている場合は専用スキーマに変更してください
-
-
-# 動作確認用のサンプル。POSTが完成したら削除する。
-_events: list[Event] = [
-    Event(
-        id=1,
-        title="定例ミーティング",
-        date=dt.date(2026, 12, 20),
-        start_time=dt.time(13, 0),
-        end_time=dt.time(15, 0),
-    ),
-    Event(
-        id=2,
-        title="新歓イベント準備",
-        date=dt.date(2026, 12, 13),
-        start_time=dt.time(10, 0),
-        end_time=dt.time(12, 0),
-    ),
-    Event(
-        id=3,
-        title="運営会議",
-        date=dt.date(2026, 12, 20),
-        start_time=dt.time(9, 30),
-        end_time=dt.time(11, 0),
-    ),
-]
-
-# 注記の動作確認用サンプル（該当月になければ空リストになる）
-_notes_by_month: dict[str, list[str]] = {}
+# activities には掲載済みの予定だけが保存される。local_date は日本時間の YYYY-MM-DD。
+MONTH_ACTIVITIES_SQL = """
+SELECT a.id, a.kind, a.title, a.status, a.location_json,
+       o.local_date, o.starts_at, o.ends_at
+FROM activity_occurrences AS o
+JOIN activities AS a ON a.id = o.activity_id
+WHERE o.local_date BETWEEN ? AND ?
+ORDER BY o.local_date, o.starts_at, a.id, o.id
+"""
+MONTH_NOTES_SQL = """
+SELECT local_date, label
+FROM calendar_notes
+WHERE local_date BETWEEN ? AND ?
+ORDER BY local_date, label
+"""
 
 
-def _month_date_range_jst(month: str) -> tuple[dt.date, dt.date]:
-    """YYYY-MM 文字列から、その月の初日と末日（JST暦日基準）を返す。"""
-    year_str, month_str = month.split("-")
-    year = int(year_str)
-    mon = int(month_str)
-    last_day = calendar.monthrange(year, mon)[1]
-    return dt.date(year, mon, 1), dt.date(year, mon, last_day)
+def _to_jst(value: str | None) -> dt.datetime | None:
+    """UTC で保存された日時を日本時間に変換する。"""
+    if value is None:
+        return None
+    parsed = dt.datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.UTC)
+    return parsed.astimezone(JST)
 
 
-async def list_events_by_month(env, month: str) -> MonthScheduleResponse:
-    """指定月（YYYY-MM、JST）の予定と注記を返す（メモリ版）。"""
-    start_date, end_date = _month_date_range_jst(month)
-
-    # ※メモリ版には「掲載済み」フラグがないため全件を対象としている。
-    # D1接続時に「掲載済み」の絞り込み条件を追加する。
-    matched = [
-        e for e in _events if start_date <= e.date <= end_date
-    ]
-    sorted_items = sorted(matched, key=lambda e: (e.date, e.start_time))
-    notes = list(_notes_by_month.get(month, []))
-
-    return MonthScheduleResponse(
-        month=month,
-        items=sorted_items,
-        notes=notes,
-    )
+def _location(kind: str, location_json: str | None) -> dict[str, Any] | None:
+    location = json.loads(location_json) if location_json else None
+    if location is not None and kind == "activity":
+        # 候補日の会場が持つ type は、対面活動の応答には含めない。
+        return {"venue": location["venue"], "room": location["room"]}
+    return location
 
 
-async def add_event(env, data: EventCreate) -> Event:
-    """日程を1件登録して返す。POST担当が実装する。"""
-    raise NotImplementedError
+async def list_month_activities(env: Any, month: str) -> dict[str, Any]:
+    """検証済みの month（YYYY-MM）に開催日がある予定と、その月の注記を返す。
+
+    複数日の予定は1件にまとめ、occurrences には対象月の開催日だけを含める。
+    """
+    # YYYY-MM-DD の文字列比較なので、31日がない月でも月末まで正しく絞り込める。
+    date_range = (f"{month}-01", f"{month}-31")
+    activities = await env.DB.prepare(MONTH_ACTIVITIES_SQL).bind(*date_range).all()
+    notes = await env.DB.prepare(MONTH_NOTES_SQL).bind(*date_range).all()
+
+    items: dict[str, dict[str, Any]] = {}
+    for row in activities["results"]:
+        item = items.setdefault(row["id"], {
+            "id": row["id"],
+            "kind": row["kind"],
+            "title": row["title"],
+            "status": row["status"],
+            "location": _location(row["kind"], row["location_json"]),
+            "occurrences": [],
+        })
+        item["occurrences"].append({
+            "date": row["local_date"],
+            "starts_at": _to_jst(row["starts_at"]),
+            "ends_at": _to_jst(row["ends_at"]),
+        })
+
+    return {
+        "month": month,
+        "time_zone": "Asia/Tokyo",
+        "items": list(items.values()),
+        "notes": [{"date": row["local_date"], "label": row["label"]} for row in notes["results"]],
+    }
