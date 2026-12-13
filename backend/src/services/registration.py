@@ -102,7 +102,7 @@ async def _build_detail(db, data: RegisterScheduledActivity | RegisterEvent) -> 
 
 
 def _utc(value: datetime | None) -> str | None:
-    return value.astimezone(UTC).isoformat().replace("+00:00", "Z") if value else None
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
 
 
 def _bind(statement, *values):
