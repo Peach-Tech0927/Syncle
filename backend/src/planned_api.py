@@ -1,49 +1,21 @@
 """公開前の API 契約を OpenAPI に追記する。リクエストを処理するルートは登録しない。"""
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
+from pydantic import AwareDatetime, BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
 from errors import FORBIDDEN_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
 from schemas import (
     MONTH_PATTERN,
-    ActivityClassroom,
+    ActivityDetail,
     ApiError,
-    EventSummary,
     Location,
     Month,
-    Occurrence,
-    ScheduledActivitySummary,
+    RegisterActivity,
 )
 
 CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
-
-
-class GoogleCalendar(BaseModel):
-    status: Literal["pending", "registered", "failed"]
-    event_url: HttpUrl | None = Field(description="登録済みの予定を開く URL。")
-
-
-class ActivityDetailContent(BaseModel):
-    description: str | None
-    participant_note: str | None
-    official_event_url: HttpUrl | None
-    google_calendar: GoogleCalendar | None = Field(description="共有カレンダー連携の対象外なら null。")
-
-
-class ScheduledActivityDetail(ScheduledActivitySummary, ActivityDetailContent):
-    pass
-
-
-class EventDetail(EventSummary, ActivityDetailContent):
-    pass
-
-
-class ActivityDetail(RootModel[
-    Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
-]):
-    pass
 
 
 class CycleSummary(BaseModel):
@@ -142,34 +114,6 @@ class RegistrationCandidate(CandidateTimes):
 class RegistrationCandidateList(BaseModel):
     month: Month
     items: list[RegistrationCandidate]
-
-
-class RegistrationContent(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(min_length=1)
-    description: str | None = None
-    participant_note: str | None = None
-
-
-class RegisterScheduledActivity(RegistrationContent):
-    kind: Literal["activity"]
-    cycle_id: str
-    candidate_id: str
-    location: ActivityClassroom | None = None
-
-
-class RegisterEvent(RegistrationContent):
-    kind: Literal["event"]
-    location: Location | None = None
-    occurrences: list[Occurrence] = Field(min_length=1)
-    official_event_url: HttpUrl | None = None
-
-
-class RegisterActivity(RootModel[
-    Annotated[RegisterScheduledActivity | RegisterEvent, Field(discriminator="kind")]
-]):
-    pass
 
 
 # サンプルには異なる操作時点のデータを使う。
@@ -505,6 +449,7 @@ PLANNED_PATHS = {
             organizer=True, parameters=(month_parameter(),),
         ),
     },
+
     "/api/organizer/activities": {
         "post": operation(
             REGISTRATION, "対面活動・イベントを掲載",
