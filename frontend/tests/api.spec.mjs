@@ -35,20 +35,59 @@ test("Worker rejects unsupported methods and unknown API paths", async ({ reques
   expect(await unknown.json()).toEqual({ detail: "Not Found" });
 });
 
-test("GET /api/activities returns the requested month", async ({ request }) => {
+test("GET /api/activities returns activities and notes saved in D1", async ({ request }) => {
+  const response = await request.get("/api/activities", { params: { month: "2027-02" } });
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({
+    month: "2027-02",
+    time_zone: "Asia/Tokyo",
+    items: [
+      {
+        id: "act_no_room", kind: "activity", title: "教室未定の対面活動", status: "completed",
+        location: null,
+        occurrences: [{
+          date: "2027-02-01", starts_at: "2027-02-01T00:30:00+09:00", ends_at: "2027-02-01T02:00:00+09:00",
+        }],
+      },
+      {
+        id: "act_classroom", kind: "activity", title: "対面活動", status: "confirmed",
+        location: { venue: "9", room: "405" },
+        occurrences: [{
+          date: "2027-02-20", starts_at: "2027-02-20T17:00:00+09:00", ends_at: "2027-02-20T20:00:00+09:00",
+        }],
+      },
+      {
+        id: "evt_multi_day", kind: "event", title: "地域交流フェスティバル", status: "confirmed",
+        location: { type: "external_venue", venue: "市民交流センター" },
+        occurrences: [{
+          date: "2027-02-28", starts_at: "2027-02-28T14:00:00+09:00", ends_at: "2027-02-28T16:00:00+09:00",
+        }],
+      },
+    ],
+    notes: [{ date: "2027-02-08", label: "活動準備日" }],
+  });
+
+  // 時刻が未定の開催日は、D1 の NULL を null で返す。
+  const undecided = await request.get("/api/activities", { params: { month: "2027-03" } });
+  expect((await undecided.json()).items[0].occurrences)
+    .toEqual([{ date: "2027-03-01", starts_at: null, ends_at: null }]);
+});
+
+test("GET /api/activities returns empty lists for a month without data", async ({ request }) => {
   const month = "2027-01";
   const response = await request.get("/api/activities", { params: { month } });
   expect(response.status()).toBe(200);
-  expect(await response.json()).toEqual({ month, items: [], notes: [] });
+  expect(await response.json()).toEqual({ month, time_zone: "Asia/Tokyo", items: [], notes: [] });
 });
 
 test("GET /api/activities rejects a missing or invalid month", async ({ request }) => {
-  const missingMonth = await request.get("/api/activities");
-  expect(missingMonth.status()).toBe(422);
-
-  for (const month of ["2027-00", "2027-13", "2027-1"]) {
-    const response = await request.get("/api/activities", { params: { month } });
+  const invalid = [undefined, "2027-00", "2027-13", "2027-1", "0000-01", "２０２６-12"];
+  for (const month of invalid) {
+    const response = await request.get("/api/activities", { params: month ? { month } : {} });
     expect(response.status(), month).toBe(422);
+    expect(await response.json(), month).toEqual({
+      error: { code: "validation_error", message: "入力内容を確認してください。" },
+    });
   }
 });
 
@@ -63,8 +102,12 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
   const activityList = document.paths["/api/activities"].get;
   const month = activityList.parameters.find(({ name }) => name === "month");
   expect(month).toMatchObject({ in: "query", required: true, schema: { type: "string" } });
-  expect(activityList.responses["200"]).toBeDefined();
-  expect(activityList.responses["422"]).toBeDefined();
+  const validateMonth = new Ajv2020().compile(month.schema);
+  for (const [value, valid] of [
+    ["2027-01", true], ["9999-12", true], ["0000-01", false], ["2027-13", false], ["２０２６-12", false],
+  ]) {
+    expect(validateMonth(value), value).toBe(valid);
+  }
 
   expect(document.components.securitySchemes.CloudflareAccess).toMatchObject({
     type: "apiKey",
@@ -78,6 +121,16 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
     .flatMap(Object.values)
     .filter((operation) => operation?.["x-implementation-status"] === "planned");
   expect(documentedPlans).toHaveLength(plannedOperations.length);
+
+  // 実装済みの月間一覧は、実際の応答が公開しているスキーマに一致することを確認する。
+  for (const [status, query] of [[200, "?month=2027-02"], [422, "?month=2027-13"], [422, ""]]) {
+    const actual = await request.get(`/api/activities${query}`);
+    const { schema, example } = activityList.responses[status].content["application/json"];
+    const validate = ajv.compile({ ...schema, components: document.components });
+    for (const payload of [await actual.json(), example]) {
+      expect(validate(payload), `${status} ${query}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+    }
+  }
 
   for (const [method, path, success, errors] of plannedOperations) {
     const label = `${method.toUpperCase()} ${path}`;
