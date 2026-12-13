@@ -21,6 +21,17 @@ FROM calendar_notes
 WHERE local_date BETWEEN ? AND ?
 ORDER BY local_date, label
 """
+ACTIVITY_DETAIL_SQL = """
+SELECT a.id, a.kind, a.title, a.status, a.location_json,
+       a.description, a.participant_note, a.official_event_url,
+       o.local_date, o.starts_at, o.ends_at,
+       s.status AS sync_status, s.event_url AS sync_event_url
+FROM activities AS a
+LEFT JOIN activity_occurrences AS o ON o.activity_id = a.id
+LEFT JOIN calendar_event_syncs AS s ON s.occurrence_id = o.id
+WHERE a.id = ?
+ORDER BY o.local_date, o.starts_at, o.id
+"""
 
 
 def _to_jst(value: str | None) -> dt.datetime | None:
@@ -41,6 +52,52 @@ def _location(kind: str, location_json: str | None) -> dict[str, Any] | None:
     return location
 
 
+def _summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "kind": row["kind"],
+        "title": row["title"],
+        "status": row["status"],
+        "location": _location(row["kind"], row["location_json"]),
+        "occurrences": [],
+    }
+
+
+def _occurrence(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "date": row["local_date"],
+        "starts_at": _to_jst(row["starts_at"]),
+        "ends_at": _to_jst(row["ends_at"]),
+    }
+
+
+def _google_calendar(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """開催日ごとの登録状況（開催日順）を、予定1件の連携状況にまとめる。"""
+    statuses = [row["sync_status"] for row in rows]
+    if not any(statuses):
+        return None  # 連携の対象外
+    if all(status == "registered" for status in statuses):
+        return {"status": "registered", "event_url": rows[0]["sync_event_url"]}
+    return {"status": "failed" if "failed" in statuses else "pending", "event_url": None}
+
+
+async def get_activity(env: Any, activity_id: str) -> dict[str, Any] | None:
+    """予定の詳細を全開催日とともに返す。予定がなければ None を返す。"""
+    result = await env.DB.prepare(ACTIVITY_DETAIL_SQL).bind(activity_id).all()
+    rows = result["results"]
+    if not rows:
+        return None
+    return {
+        **_summary(rows[0]),
+        # 開催日がない予定は、LEFT JOIN により local_date が NULL の1行になる。
+        "occurrences": [_occurrence(row) for row in rows if row["local_date"] is not None],
+        "description": rows[0]["description"],
+        "participant_note": rows[0]["participant_note"],
+        "official_event_url": rows[0]["official_event_url"],
+        "google_calendar": _google_calendar(rows),
+    }
+
+
 async def list_month_activities(env: Any, month: str) -> dict[str, Any]:
     """検証済みの month（YYYY-MM）に開催日がある予定と、その月の注記を返す。
 
@@ -53,19 +110,8 @@ async def list_month_activities(env: Any, month: str) -> dict[str, Any]:
 
     items: dict[str, dict[str, Any]] = {}
     for row in activities["results"]:
-        item = items.setdefault(row["id"], {
-            "id": row["id"],
-            "kind": row["kind"],
-            "title": row["title"],
-            "status": row["status"],
-            "location": _location(row["kind"], row["location_json"]),
-            "occurrences": [],
-        })
-        item["occurrences"].append({
-            "date": row["local_date"],
-            "starts_at": _to_jst(row["starts_at"]),
-            "ends_at": _to_jst(row["ends_at"]),
-        })
+        item = items.setdefault(row["id"], _summary(row))
+        item["occurrences"].append(_occurrence(row))
 
     return {
         "month": month,
