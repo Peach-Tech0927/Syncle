@@ -7,11 +7,14 @@ export default function Check() {
   const monthParam = searchParams.get("month");
   const month =
     monthParam && /^\d{4}-\d{1,2}$/.test(monthParam) ? monthParam : thisMonth;
+  const [year, mon] = month.split("-");
 
   return (
     <>
       <h1>活動を見る</h1>
-      <p>{month}</p>
+      <p>
+        {year}年{mon}月
+      </p>
     </>
   );
 }
