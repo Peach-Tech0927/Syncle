@@ -99,6 +99,27 @@ test("GET /api/activities rejects a missing or invalid month", async ({ request 
   }
 });
 
+test("GET /api/me rejects requests without a verified Cloudflare Access assertion", async ({ request }) => {
+  // Access を経由しないローカル Worker では、Cookie やメールのヘッダーだけでは本人と認めない。
+  for (const headers of [{}, {
+    cookie: "CF_Authorization=unverified",
+    "cf-access-authenticated-user-email": "organizer@example.com",
+    "cf-access-jwt-assertion": "invalid",
+  }]) {
+    const response = await request.get("/api/me", { headers });
+    expect(response.status()).toBe(401);
+    expect(await response.json()).toEqual({
+      error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+    });
+  }
+
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/me"].get;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403"]);
+});
+
 test("GET /api/activities/{activity_id} returns the detail saved in D1", async ({ request }) => {
   const response = await request.get("/api/activities/evt_multi_day");
   expect(response.status()).toBe(200);

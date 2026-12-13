@@ -43,6 +43,25 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 
 フロントエンド単体で開発するときは `frontend/` で `npm run dev` を使えます。型チェックとビルドは `npm run typecheck` と `npm run build` で実行します。
 
+## Cloudflare Access と本人確認
+
+Worker の環境変数に次の2つを設定します。ローカルでは `backend/.dev.vars` を使います。
+
+- `CF_ACCESS_ISSUER` はチームの発行者 URL（例 `https://team.cloudflareaccess.com`、末尾のスラッシュなし）
+- `CF_ACCESS_AUD` は対象の Access アプリケーションの Audience タグ
+
+ブラウザーの認証は `CF_Authorization` Cookie を使います。Worker は Access が付けた `Cf-Access-Jwt-Assertion` を受け取り、設定した発行者の `/cdn-cgi/access/certs` の公開鍵で RS256 署名を検証します。発行者、対象アプリ、有効期限、メールアドレスも確認します。ローカルで Access を経由せずに `GET /api/me` を呼ぶと、Cookie やメールのヘッダーがあっても `401` になります。
+
+検証済みのメールアドレスが D1 の `organizers.email` に一致しなければ `403`、登録済みなら `200` で `email` と `permissions.access_scheduling` を返します。権限が `false` の場合も本人情報を取得できます。
+
+ほかの運営向け API では、ルートの引数を `organizer: Organizer = Depends(require_scheduling_organizer)` とします（`from auth import Organizer, require_scheduling_organizer`）。日程調整の権限がなければ `403` になります。認可後は `organizer.id`（D1 の文字列 ID）と `organizer.email` を参照できます。OpenAPI には `openapi_extra={"security": [{"CloudflareAccess": []}]}` と、`401`・`403` の `ApiError` を指定します。
+
+バックエンドの単体テストは `backend/` で次を実行します。JWT はテストの実行時に Node.js の Web Crypto で生成した一時鍵で署名します。実際の Access との通信はテストの対象外です。
+
+```sh
+uv run --locked --with pytest --with httpx pytest
+```
+
 ## マージ前の CI
 
 `main` 宛ての PR では、型チェックとビルドの後に、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。

@@ -4,14 +4,17 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import iter_route_contexts
 
 import events_get
-from errors import handle_validation_error
+from errors import AccessError, handle_access_error, handle_validation_error
+from routers import me
 
 app = FastAPI(
     title="対面活動自動化 bot",
     description="「仕様案」と表示された操作は API の設計資料です。それ以外の操作は実行できます。",
 )
 app.add_exception_handler(RequestValidationError, handle_validation_error)
+app.add_exception_handler(AccessError, handle_access_error)
 app.include_router(events_get.router)
+app.include_router(me.router)
 
 
 @app.get("/health")

@@ -106,3 +106,18 @@ class ErrorDetail(BaseModel):
 
 class ApiError(BaseModel):
     error: ErrorDetail
+
+
+class OrganizerPermissions(BaseModel):
+    access_scheduling: bool
+
+
+class OrganizerIdentity(BaseModel):
+    email: str = Field(json_schema_extra={"format": "email"})
+    permissions: OrganizerPermissions
+
+
+class Organizer(OrganizerIdentity):
+    """認証済みの運営メンバー。id は D1 の organizers.id。"""
+
+    id: str
