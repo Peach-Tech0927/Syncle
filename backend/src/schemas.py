@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
 
 # 年は 0001〜9999、月は 01〜12。\d は全角数字にも一致するため [0-9] を使う。
 MONTH_PATTERN = (
@@ -70,6 +70,32 @@ class ActivityList(BaseModel):
     time_zone: Literal["Asia/Tokyo"]
     items: list[Annotated[ScheduledActivitySummary | EventSummary, Field(discriminator="kind")]]
     notes: list[CalendarNote]
+
+
+class GoogleCalendar(BaseModel):
+    status: Literal["pending", "registered", "failed"]
+    event_url: HttpUrl | None = Field(description="登録済みの予定を開く URL。")
+
+
+class ActivityDetailContent(BaseModel):
+    description: str | None
+    participant_note: str | None
+    official_event_url: HttpUrl | None
+    google_calendar: GoogleCalendar | None = Field(description="共有カレンダー連携の対象外なら null。")
+
+
+class ScheduledActivityDetail(ScheduledActivitySummary, ActivityDetailContent):
+    pass
+
+
+class EventDetail(EventSummary, ActivityDetailContent):
+    pass
+
+
+class ActivityDetail(RootModel[
+    Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
+]):
+    pass
 
 
 class ErrorDetail(BaseModel):

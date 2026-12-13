@@ -5,45 +5,18 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
 from pydantic.json_schema import models_json_schema
 
-from errors import VALIDATION_ERROR_BODY
+from errors import NOT_FOUND_BODY, VALIDATION_ERROR_BODY
 from schemas import (
     MONTH_PATTERN,
     ActivityClassroom,
+    ActivityDetail,
     ApiError,
-    EventSummary,
     Location,
     Month,
     Occurrence,
-    ScheduledActivitySummary,
 )
 
 CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
-
-
-class GoogleCalendar(BaseModel):
-    status: Literal["pending", "registered", "failed"]
-    event_url: HttpUrl | None = Field(description="登録済みの予定を開く URL。")
-
-
-class ActivityDetailContent(BaseModel):
-    description: str | None
-    participant_note: str | None
-    official_event_url: HttpUrl | None
-    google_calendar: GoogleCalendar | None = Field(description="共有カレンダー連携の対象外なら null。")
-
-
-class ScheduledActivityDetail(ScheduledActivitySummary, ActivityDetailContent):
-    pass
-
-
-class EventDetail(EventSummary, ActivityDetailContent):
-    pass
-
-
-class ActivityDetail(RootModel[
-    Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
-]):
-    pass
 
 
 class OrganizerPermissions(BaseModel):
@@ -313,7 +286,7 @@ FORBIDDEN = response(
 NOT_FOUND = response(
     "指定された予定または調整回が見つからない。",
     ApiError,
-    error("not_found", "指定されたデータが見つかりません。"),
+    NOT_FOUND_BODY,
 )
 VALIDATION_ERROR = response(
     "入力が仕様と一致しない。",
@@ -376,20 +349,11 @@ def operation(
     return spec
 
 
-ACTIVITIES = "活動予定（仕様案）"
 IDENTITY = "運営認証（仕様案）"
 SCHEDULING = "日程調整（仕様案）"
 REGISTRATION = "日程登録（仕様案）"
 
 PLANNED_PATHS = {
-    "/api/activities/{activity_id}": {
-        "get": operation(
-            ACTIVITIES, "活動詳細", "予定の全開催日、当日の案内、公式URL、共有カレンダーの連携結果を取得する。",
-            "get_activity",
-            {"200": response("活動詳細。", ActivityDetail, EVENT_DETAIL), "404": NOT_FOUND},
-            parameters=(id_parameter("activity_id", EVENT["id"]),),
-        ),
-    },
     "/api/me": {
         "get": operation(
             IDENTITY, "ログイン中の運営メンバー", "Cloudflare Access の認証情報から本人を特定する。",
