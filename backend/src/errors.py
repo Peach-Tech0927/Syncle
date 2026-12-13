@@ -6,6 +6,9 @@ from fastapi.responses import JSONResponse
 VALIDATION_ERROR_BODY = {
     "error": {"code": "validation_error", "message": "入力内容を確認してください。"}
 }
+NOT_FOUND_BODY = {
+    "error": {"code": "not_found", "message": "指定されたデータが見つかりません。"}
+}
 
 
 async def handle_validation_error(_request: Request, _error: Exception) -> JSONResponse:

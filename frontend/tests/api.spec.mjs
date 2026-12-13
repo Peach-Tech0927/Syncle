@@ -99,6 +99,39 @@ test("GET /api/activities rejects a missing or invalid month", async ({ request 
   }
 });
 
+test("GET /api/activities/{activity_id} returns the detail saved in D1", async ({ request }) => {
+  const response = await request.get("/api/activities/evt_multi_day");
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toEqual({
+    id: "evt_multi_day", kind: "event", title: "地域交流フェスティバル", status: "confirmed",
+    location: { type: "external_venue", venue: "市民交流センター" },
+    occurrences: [
+      { date: "2027-02-28", starts_at: "2027-02-28T14:00:00+09:00", ends_at: "2027-02-28T16:00:00+09:00" },
+      { date: "2027-03-01", starts_at: null, ends_at: null },
+    ],
+    description: "地域の団体と交流するイベントに参加します。",
+    participant_note: "会場の正面入口に集合してください。",
+    official_event_url: "https://example.com/events/exchange-festival",
+    google_calendar: {
+      status: "registered", event_url: "https://calendar.google.com/calendar/event?eid=day1",
+    },
+  });
+
+  const classroom = await (await request.get("/api/activities/act_classroom")).json();
+  expect(classroom.location).toEqual({ venue: "9", room: "405" });
+  expect(classroom.google_calendar).toEqual({ status: "pending", event_url: null });
+  const excluded = await (await request.get("/api/activities/act_no_room")).json();
+  expect(excluded.google_calendar).toBeNull();
+});
+
+test("GET /api/activities/{activity_id} returns 404 for an unknown activity", async ({ request }) => {
+  const response = await request.get("/api/activities/missing");
+  expect(response.status()).toBe(404);
+  expect(await response.json()).toEqual({
+    error: { code: "not_found", message: "指定されたデータが見つかりません。" },
+  });
+});
+
 test("OpenAPI documents implemented routes and validates planned examples", async ({ request, plannedOperations }) => {
   const response = await request.get("/openapi.json");
   expect(response.status()).toBe(200);
@@ -136,13 +169,24 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
 
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
-  // 実装済みの月間一覧は、実際の応答が公開しているスキーマに一致することを確認する。
-  for (const [status, query] of [[200, "?month=2027-02"], [422, "?month=2027-13"], [422, ""]]) {
-    const actual = await request.get(`/api/activities${query}`);
-    const { schema, example } = activityList.responses[status].content["application/json"];
+  const activityDetail = document.paths["/api/activities/{activity_id}"].get;
+  expect(Object.keys(activityDetail.responses).sort()).toEqual(["200", "404"]);
+
+  // 実装済みの操作は、実際の応答が公開しているスキーマに一致することを確認する。
+  for (const [operation, status, url] of [
+    [activityList, 200, "/api/activities?month=2027-02"],
+    [activityList, 422, "/api/activities?month=2027-13"],
+    [activityList, 422, "/api/activities"],
+    [activityDetail, 200, "/api/activities/evt_multi_day"],
+    [activityDetail, 200, "/api/activities/act_no_room"],
+    [activityDetail, 404, "/api/activities/missing"],
+  ]) {
+    const actual = await request.get(url);
+    expect(actual.status(), url).toBe(status);
+    const { schema, example } = operation.responses[status].content["application/json"];
     const validate = ajv.compile({ ...schema, components: document.components });
     for (const payload of [await actual.json(), example]) {
-      expect(validate(payload), `${status} ${query}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+      expect(validate(payload), `${status} ${url}: ${ajv.errorsText(validate.errors)}`).toBe(true);
     }
   }
 
