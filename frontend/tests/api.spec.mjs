@@ -1,18 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { expect, test as base } from "@playwright/test";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
-const plannedOperations = [
-  ["get", "/api/activities/{activity_id}", 200, [404]],
-  ["get", "/api/me", 200, [401, 403]],
-  ["get", "/api/scheduling", 200, [401, 403, 422]],
-  ["post", "/api/scheduling", 201, [401, 403, 409, 422]],
-  ["get", "/api/scheduling/setup", 200, [401, 403, 422]],
-  ["get", "/api/scheduling/{cycle_id}", 200, [401, 403, 404]],
-  ["put", "/api/scheduling/{cycle_id}/my-response", 200, [401, 403, 404, 409, 422]],
-  ["get", "/api/organizer/activity-candidates", 200, [401, 403, 422]],
-  ["post", "/api/organizer/activities", 201, [401, 403, 404, 409, 422]],
-];
+const run = promisify(execFile);
+const backend = fileURLToPath(new URL("../../backend/", import.meta.url));
+const openApiMethods = new Set(["get", "put", "post", "delete", "options", "head", "patch", "trace"]);
+
+const test = base.extend({
+  plannedOperations: [async ({}, use) => {
+    const { stdout } = await run("uv", ["run", "--locked", "python", "scripts/list_unimplemented_api.py"], {
+      cwd: backend,
+    });
+    await use(JSON.parse(stdout));
+  }, { scope: "worker" }],
+});
+
+function operationLabel(method, path) {
+  return `${method.toUpperCase()} ${path}`;
+}
 
 for (const path of ["/health", "/health/db"]) {
   test(`GET ${path} returns the health response`, async ({ request }) => {
@@ -91,7 +99,7 @@ test("GET /api/activities rejects a missing or invalid month", async ({ request 
   }
 });
 
-test("OpenAPI documents implemented routes and validates planned examples", async ({ request }) => {
+test("OpenAPI documents implemented routes and validates planned examples", async ({ request, plannedOperations }) => {
   const response = await request.get("/openapi.json");
   expect(response.status()).toBe(200);
   const document = await response.json();
@@ -115,13 +123,19 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
     name: "CF_Authorization",
   });
 
+  const documentedPlans = [];
+  for (const [path, pathItem] of Object.entries(document.paths)) {
+    for (const [method, operation] of Object.entries(pathItem)) {
+      if (openApiMethods.has(method) && operation?.["x-implementation-status"] === "planned") {
+        documentedPlans.push(operationLabel(method, path));
+      }
+    }
+  }
+  const expectedPlans = plannedOperations.map(({ method, path }) => operationLabel(method, path));
+  expect(documentedPlans.sort()).toEqual(expectedPlans.sort());
+
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
-  const documentedPlans = Object.values(document.paths)
-    .flatMap(Object.values)
-    .filter((operation) => operation?.["x-implementation-status"] === "planned");
-  expect(documentedPlans).toHaveLength(plannedOperations.length);
-
   // 実装済みの月間一覧は、実際の応答が公開しているスキーマに一致することを確認する。
   for (const [status, query] of [[200, "?month=2027-02"], [422, "?month=2027-13"], [422, ""]]) {
     const actual = await request.get(`/api/activities${query}`);
@@ -132,13 +146,14 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
     }
   }
 
-  for (const [method, path, success, errors] of plannedOperations) {
-    const label = `${method.toUpperCase()} ${path}`;
-    const operation = document.paths[path]?.[method];
-    expect(operation, label).toBeDefined();
-    expect(operation["x-implementation-status"], label).toBe("planned");
+  for (const { method, path, spec } of plannedOperations) {
+    const label = operationLabel(method, path);
+    const operation = document.paths[path][method];
     expect(operation.description, label).toContain("仕様案（未実装）");
-    expect(operation.security, label).toEqual(errors.includes(401) ? [{ CloudflareAccess: [] }] : undefined);
+    expect(operation.security, label).toEqual("401" in spec.responses ? [{ CloudflareAccess: [] }] : undefined);
+    expect(operation.parameters, label).toEqual(spec.parameters);
+    expect(operation.responses, label).toEqual(spec.responses);
+    expect(operation.requestBody, label).toEqual(spec.requestBody);
 
     const parameters = operation.parameters ?? [];
     for (const [, name] of path.matchAll(/\{([^}]+)\}/g)) {
@@ -149,9 +164,8 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
       expect(validate(example), `${label} ${name}: ${ajv.errorsText(validate.errors)}`).toBe(true);
     }
 
-    const payloads = [success, ...errors].map((status) => [String(status), operation.responses[status]]);
-    if (method !== "get") {
-      expect(operation.requestBody?.required, label).toBe(true);
+    const payloads = Object.entries(operation.responses);
+    if (operation.requestBody) {
       payloads.push(["request", operation.requestBody]);
     }
     for (const [kind, payload] of payloads) {
@@ -170,11 +184,15 @@ test("OpenAPI documents implemented routes and validates planned examples", asyn
   }
 });
 
-test("planned operations return 404 from the Worker", async ({ request }) => {
-  for (const [method, path] of plannedOperations) {
-    const url = path.replace(/\{[^}]+\}/g, "ci-example");
-    const response = await request.fetch(url, { method });
-    expect(response.status(), `${method.toUpperCase()} ${url}`).toBe(404);
-    expect(await response.json()).toEqual({ detail: "Not Found" });
+test("the Worker rejects requests to planned operations", async ({ request, plannedOperations }) => {
+  for (const { method, probe: { url, status } } of plannedOperations) {
+    const label = operationLabel(method, url);
+    expect(status, `${label} matches a registered handler`).not.toBeNull();
+    const response = await request.fetch(url, { method, maxRedirects: 0 });
+    expect(response.status(), label).toBe(status);
+    if (status === 405) {
+      expect(response.headers().allow, label).toBeTruthy();
+    }
+    expect(await response.json(), label).toEqual({ detail: status === 404 ? "Not Found" : "Method Not Allowed" });
   }
 });

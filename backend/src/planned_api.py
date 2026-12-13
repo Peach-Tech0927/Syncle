@@ -571,7 +571,7 @@ API_MODELS = (
 )
 
 
-def add_planned_api(schema):
+def add_planned_api(schema, registered_operations: set[tuple[str, str]]):
     """FastAPI が生成した既存ルートの仕様に、未実装の操作と型を加える。"""
     _, definitions = models_json_schema(
         [(model, "validation") for model in API_MODELS],
@@ -589,6 +589,6 @@ def add_planned_api(schema):
         ),
     }
     for path, operations in PLANNED_PATHS.items():
-        existing = schema["paths"].setdefault(path, {})
         for method, spec in operations.items():
-            existing.setdefault(method, spec)
+            if (method, path) not in registered_operations:
+                schema["paths"].setdefault(path, {}).setdefault(method, spec)
