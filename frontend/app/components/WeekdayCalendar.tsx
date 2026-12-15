@@ -27,13 +27,30 @@ export function WeekdayCalendar({ year, month }: Props) {
     weeks.push(week);
   }
 
+  const dayOfTheWeek = ["月", "火", "水", "木", "金"];
+
   return (
-    <table>
+    <table style={{ borderCollapse: "separate", borderSpacing: "8px" }}>
+      <thead>
+        <tr>
+          {dayOfTheWeek.map((d) => (
+            <th key={d}>{d}</th>
+          ))}
+        </tr>
+      </thead>
       <tbody>
         {weeks.map((week, i) => (
           <tr key={i}>
             {week.slice(1, 6).map((d, j) => (
-              <td key={j}>{d ?? ""}</td>
+              <td
+                key={j}
+                style={{
+                  border: d !== null ? "1px solid #ddd" : "none",
+                  borderRadius: "8px",
+                }}
+              >
+                {d ?? ""}
+              </td>
             ))}
           </tr>
         ))}
