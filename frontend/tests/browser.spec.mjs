@@ -53,7 +53,10 @@ test("Swagger UI renders the Worker schema and can execute the health check", as
   const response = await page.goto("/docs");
   expect(response.status()).toBe(200);
   await expect(page.locator("#swagger-ui").getByRole("heading", { name: new RegExp(`^${appName}`) })).toBeVisible();
-  await expect(page.getByText("月間の活動一覧", { exact: true })).toBeVisible();
+  const activityList = page.locator(".opblock").filter({
+    has: page.locator('.opblock-summary-path[data-path="/api/activities"]'),
+  });
+  await expect(activityList.getByText("月間活動一覧を取得", { exact: true })).toBeVisible();
 
   const health = page.locator(".opblock").filter({
     has: page.locator('.opblock-summary-path[data-path="/health"]'),
