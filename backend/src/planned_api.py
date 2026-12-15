@@ -1,19 +1,17 @@
 """公開前の API 契約を OpenAPI に追記する。リクエストを処理するルートは登録しない。"""
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
+from pydantic import AwareDatetime, BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
 from errors import FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
 from schemas import (
     MONTH_PATTERN,
-    ActivityClassroom,
     ActivityDetail,
     ApiError,
     Location,
     Month,
-    Occurrence,
 )
 
 CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
@@ -115,34 +113,6 @@ class RegistrationCandidate(CandidateTimes):
 class RegistrationCandidateList(BaseModel):
     month: Month
     items: list[RegistrationCandidate]
-
-
-class RegistrationContent(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(min_length=1)
-    description: str | None = None
-    participant_note: str | None = None
-
-
-class RegisterScheduledActivity(RegistrationContent):
-    kind: Literal["activity"]
-    cycle_id: str
-    candidate_id: str
-    location: ActivityClassroom | None = None
-
-
-class RegisterEvent(RegistrationContent):
-    kind: Literal["event"]
-    location: Location | None = None
-    occurrences: list[Occurrence] = Field(min_length=1)
-    official_event_url: HttpUrl | None = None
-
-
-class RegisterActivity(RootModel[
-    Annotated[RegisterScheduledActivity | RegisterEvent, Field(discriminator="kind")]
-]):
-    pass
 
 
 # サンプルには異なる操作時点のデータを使う。
@@ -469,50 +439,11 @@ PLANNED_PATHS = {
             organizer=True, parameters=(month_parameter(),),
         ),
     },
-    "/api/organizer/activities": {
-        "post": operation(
-            REGISTRATION, "対面活動・イベントを掲載",
-            "対面活動の開催日時は調整回と候補日のIDから取得する。イベントは開催日時を受け取る。"
-            "登録後に活動一覧へ掲載し、Google カレンダー登録と通知は掲載後のジョブで行う。",
-            "register_activity",
-            {
-                "201": response(
-                    "掲載済みの予定。活動詳細と共通の形式。",
-                    ActivityDetail,
-                    examples={
-                        "activity": ACTIVITY_DETAIL,
-                        "event": {
-                            **EVENT_DETAIL,
-                            "google_calendar": {"status": "pending", "event_url": None},
-                        },
-                    },
-                ),
-                "404": NOT_FOUND,
-                "409": response(
-                    "候補が掲載済み、掲載できる状態にない、または再送キーが競合している。",
-                    ApiError,
-                    examples={
-                        "already_registered": error(
-                            "candidate_already_registered", "この候補日は掲載済みです。",
-                            activity_id=ACTIVITY_DETAIL["id"],
-                        ),
-                        "not_ready": error("candidate_not_ready", "この候補日はまだ掲載できません。"),
-                        "idempotency_key_reused": IDEMPOTENCY_CONFLICT,
-                    },
-                ),
-                "422": VALIDATION_ERROR,
-            },
-            organizer=True, parameters=(IDEMPOTENCY_KEY,),
-            request_body=json_content(
-                RegisterActivity, examples={"activity": ACTIVITY_REGISTRATION, "event": EVENT_REGISTRATION},
-            ),
-        ),
-    },
 }
 
 API_MODELS = (
     ActivityDetail, CycleList, CycleSetup, OpenCycle,
-    CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, RegisterActivity, ApiError,
+    CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, ApiError,
 )
 
 
