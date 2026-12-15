@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { activities, activityOccurrences, calendarNotes } from "../mock";
 
 type Props = {
@@ -81,15 +82,29 @@ export function WeekdayCalendar({ year, month }: Props) {
                       backgroundColor: activity ? "#FDEDF5" : "white",
                     }}
                   >
-                    {d ?? ""}
-                    {note && <div>{note.label}</div>}
-                    {activity && occ && (
-                      <div>
-                        {activity.location_json?.building}
-                        {activity.location_json?.room}
-                        <br />
-                        {occ.starts_at}〜{occ.ends_at}
-                      </div>
+                    {activity && occ ? (
+                      <Link
+                        to={`/activities/${activity.id}?month=${year}-${month}`}
+                        style={{
+                          display: "block",
+                          height: "100%",
+                          color: "inherit",
+                          textDecoration: "none",
+                        }}
+                      >
+                        {d}
+                        <div>
+                          {activity.location_json?.building}
+                          {activity.location_json?.room}
+                          <br />
+                          {occ.starts_at}〜{occ.ends_at}
+                        </div>
+                      </Link>
+                    ) : (
+                      <>
+                        {d ?? ""}
+                        {note && <div>{note.label}</div>}
+                      </>
                     )}
                   </td>
                 );
