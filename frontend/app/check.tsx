@@ -10,21 +10,38 @@ export default function Check() {
   const [year, mon] = month.split("-");
   const next = new Date(Number(year), Number(mon));
   const nextMonth = `${next.getFullYear()}-${next.getMonth() + 1}`;
-  const pre = new Date(Number(year), Number(mon));
-  const preMonth = `${pre.getFullYear()}-${pre.getMonth() - 1}`;
+  const pre = new Date(Number(year), Number(mon) - 2);
+  const preMonth = `${pre.getFullYear()}-${pre.getMonth() + 1}`;
 
   return (
     <>
-      <h1>活動を見る</h1>
-      <p>
-        {year}年{mon}月
-      </p>
-      <button onClick={() => setSearchParams({ month: nextMonth })}>
-        次の月
-      </button>
-      <button onClick={() => setSearchParams({ month: preMonth })}>
-        前の月
-      </button>
+      <div style={{ display: "flex" }}>
+        <p style={{ fontSize: "20px", fontWeight: "bold" }}>
+          {year}年{mon}月
+        </p>
+        <div
+          style={{
+            display: "flex",
+            marginLeft: "auto",
+            gap: 20,
+            marginTop: "20px",
+          }}
+        >
+          <button
+            onClick={() => setSearchParams({ month: preMonth })}
+            style={{ width: "40px", height: "40px" }}
+          >
+            ＜
+          </button>
+          <button
+            onClick={() => setSearchParams({ month: nextMonth })}
+            style={{ width: "40px", height: "40px" }}
+          >
+            ＞
+          </button>
+        </div>
+      </div>
+      <hr style={{ border: "none", borderTop: "1px solid #ddd" }} />
     </>
   );
 }
