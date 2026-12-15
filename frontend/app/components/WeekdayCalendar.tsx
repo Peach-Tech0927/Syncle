@@ -52,65 +52,67 @@ export function WeekdayCalendar({ year, month }: Props) {
           </tr>
         </thead>
         <tbody>
-          {weeks.map((week, i) => (
-            <tr key={i}>
-              {week.slice(1, 6).map((d, j) => {
-                const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-                const occ = activityOccurrences.find(
-                  (o) => o.local_date === dateStr,
-                );
-                const activity = occ
-                  ? activities.find((a) => a.id === occ.activity_id)
-                  : undefined;
-                const note = calendarNotes.find(
-                  (n) => n.local_date === dateStr,
-                );
+          {weeks
+            .filter((week) => week.slice(1, 6).some((d) => d !== null))
+            .map((week, i) => (
+              <tr key={i}>
+                {week.slice(1, 6).map((d, j) => {
+                  const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+                  const occ = activityOccurrences.find(
+                    (o) => o.local_date === dateStr,
+                  );
+                  const activity = occ
+                    ? activities.find((a) => a.id === occ.activity_id)
+                    : undefined;
+                  const note = calendarNotes.find(
+                    (n) => n.local_date === dateStr,
+                  );
 
-                return (
-                  <td
-                    key={j}
-                    style={{
-                      border: activity
-                        ? "1px solid #F184B7"
-                        : d !== null
-                          ? "1px solid #e3e3e6"
-                          : "none",
-                      borderRadius: "8px",
-                      height: "85px",
-                      textAlign: "center",
-                      verticalAlign: "top",
-                      backgroundColor: activity ? "#FDEDF5" : "white",
-                    }}
-                  >
-                    {activity && occ ? (
-                      <Link
-                        to={`/activities/${activity.id}?month=${year}-${month}`}
-                        style={{
-                          display: "block",
-                          height: "100%",
-                          color: "inherit",
-                          textDecoration: "none",
-                        }}
-                      >
-                        {d}
-                        <div>
-                          {activity.location_json?.building}
-                          {activity.location_json?.room}
-                          <br />
-                          {occ.starts_at}〜{occ.ends_at}
-                        </div>
-                      </Link>
-                    ) : (
-                      <>
-                        {d ?? ""}
-                        {note && <div>{note.label}</div>}
-                      </>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+                  return (
+                    <td
+                      key={j}
+                      style={{
+                        border: activity
+                          ? "1px solid #F184B7"
+                          : d !== null
+                            ? "1px solid #e3e3e6"
+                            : "none",
+                        borderRadius: "8px",
+                        height: "85px",
+                        textAlign: "center",
+                        verticalAlign: "top",
+                        backgroundColor: activity ? "#FDEDF5" : "white",
+                      }}
+                    >
+                      {activity && occ ? (
+                        <Link
+                          to={`/activities/${activity.id}?month=${year}-${month}`}
+                          style={{
+                            display: "block",
+                            height: "100%",
+                            color: "inherit",
+                            textDecoration: "none",
+                          }}
+                        >
+                          {d}
+                          <div>
+                            {activity.location_json?.building}
+                            {activity.location_json?.room}
+                            <br />
+                            {occ.starts_at}〜{occ.ends_at}
+                          </div>
+                        </Link>
+                      ) : (
+                        <>
+                          {d ?? ""}
+                          {note && <div>{note.label}</div>}
+                        </>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
         </tbody>
       </table>
     </>
