@@ -4,8 +4,10 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import iter_route_contexts
 
 import events_get
-from errors import AccessError, handle_access_error, handle_validation_error
-from routers import me
+from errors import (
+    AccessError, ConflictError, handle_access_error, handle_conflict_error, handle_validation_error,
+)
+from routers import me, scheduling
 
 app = FastAPI(
     title="対面活動自動化 bot",
@@ -13,8 +15,10 @@ app = FastAPI(
 )
 app.add_exception_handler(RequestValidationError, handle_validation_error)
 app.add_exception_handler(AccessError, handle_access_error)
+app.add_exception_handler(ConflictError, handle_conflict_error)
 app.include_router(events_get.router)
 app.include_router(me.router)
+app.include_router(scheduling.router)
 
 
 @app.get("/health")
@@ -58,6 +62,7 @@ def openapi_with_planned_api() -> dict:
         # 予定IDは任意の文字列で検証エラーにならないため、FastAPI が自動で加える 422 を除く。
         del schema["paths"]["/api/activities/{activity_id}"]["get"]["responses"]["422"]
         add_planned_api(schema, registered_http_operations(app))
+        scheduling.add_scheduling_examples(schema)
         app.openapi_schema = schema
     return app.openapi_schema
 
