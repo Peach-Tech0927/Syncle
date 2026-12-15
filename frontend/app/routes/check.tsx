@@ -1,4 +1,5 @@
 import { useSearchParams } from "react-router";
+import { WeekdayCalendar } from "../components/WeekdayCalendar";
 
 export default function Check() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,6 +43,7 @@ export default function Check() {
         </div>
       </div>
       <hr style={{ border: "none", borderTop: "1px solid #ddd" }} />
+      <WeekdayCalendar year={Number(year)} month={Number(mon)} />
     </>
   );
 }
