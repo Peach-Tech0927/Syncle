@@ -45,6 +45,10 @@ jobs:
         working-directory: backend
         run: uv sync --locked
 
+      - name: Run backend tests
+        working-directory: backend
+        run: uv run --locked pytest
+
       - name: Check local D1 migrations
         working-directory: backend
         env:

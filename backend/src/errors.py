@@ -1,0 +1,34 @@
+"""API 共通のエラー応答。"""
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from schemas import ApiError, ErrorDetail
+
+
+def error_body(code: str, message: str) -> dict:
+    return ApiError(error=ErrorDetail(code=code, message=message)).model_dump(exclude_none=True)
+
+
+VALIDATION_ERROR_BODY = error_body("validation_error", "入力内容を確認してください。")
+NOT_FOUND_BODY = error_body("not_found", "指定されたデータが見つかりません。")
+UNAUTHORIZED_BODY = error_body("unauthenticated", "運営ページでログインしてください。")
+FORBIDDEN_BODY = error_body("forbidden", "この操作を行う権限がありません。")
+
+
+class AccessError(Exception):
+    """Cloudflare Access の認証（401）または運営権限（403）の失敗。"""
+
+    def __init__(self, status: int):
+        self.status = status
+
+
+async def handle_validation_error(_request: Request, _error: Exception) -> JSONResponse:
+    """入力の検証エラーを ApiError の形式で返す。"""
+    return JSONResponse(VALIDATION_ERROR_BODY, status_code=422)
+
+
+async def handle_access_error(_request: Request, error: AccessError) -> JSONResponse:
+    """認証・権限の失敗を ApiError の形式で返す。"""
+    body = UNAUTHORIZED_BODY if error.status == 401 else FORBIDDEN_BODY
+    return JSONResponse(body, status_code=error.status)

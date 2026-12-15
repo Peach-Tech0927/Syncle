@@ -1,108 +1,22 @@
 """公開前の API 契約を OpenAPI に追記する。リクエストを処理するルートは登録しない。"""
 
-from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel
 from pydantic.json_schema import models_json_schema
 
+from errors import FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
+from schemas import (
+    MONTH_PATTERN,
+    ActivityClassroom,
+    ActivityDetail,
+    ApiError,
+    Location,
+    Month,
+    Occurrence,
+)
+
 CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
-MONTH_PATTERN = r"^[0-9]{4}-(0[1-9]|1[0-2])$"
-Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
-
-
-class ActivityClassroom(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    venue: str = Field(pattern=r"^[0-9]+$", description="「号館」を除いた建物番号。", examples=["9"])
-    room: str = Field(pattern=r"^[0-9]+$", description="「号室」を除いた教室番号。", examples=["405"])
-
-
-class Classroom(BaseModel):
-    type: Literal["classroom"]
-    venue: str
-    room: str
-
-
-class ExternalVenue(BaseModel):
-    type: Literal["external_venue"]
-    venue: str
-    area: str | None = None
-    address: str | None = None
-    map_url: HttpUrl | None = None
-
-
-Location = Annotated[Classroom | ExternalVenue, Field(discriminator="type")]
-
-
-class Occurrence(BaseModel):
-    date: date
-    starts_at: AwareDatetime | None
-    ends_at: AwareDatetime | None
-
-
-class ActivitySummary(BaseModel):
-    id: str
-    title: str
-    status: Literal["confirmed", "completed"]
-    occurrences: list[Occurrence]
-
-
-class ScheduledActivitySummary(ActivitySummary):
-    kind: Literal["activity"]
-    location: ActivityClassroom | None
-
-
-class EventSummary(ActivitySummary):
-    kind: Literal["event"]
-    location: Location | None
-
-
-class CalendarNote(BaseModel):
-    date: date
-    label: str
-
-
-class ActivityList(BaseModel):
-    month: Month
-    time_zone: Literal["Asia/Tokyo"]
-    items: list[Annotated[ScheduledActivitySummary | EventSummary, Field(discriminator="kind")]]
-    notes: list[CalendarNote]
-
-
-class GoogleCalendar(BaseModel):
-    status: Literal["pending", "registered", "failed"]
-    event_url: HttpUrl | None = Field(description="登録済みの予定を開く URL。")
-
-
-class ActivityDetailContent(BaseModel):
-    description: str | None
-    participant_note: str | None
-    official_event_url: HttpUrl | None
-    google_calendar: GoogleCalendar | None = Field(description="共有カレンダー連携の対象外なら null。")
-
-
-class ScheduledActivityDetail(ScheduledActivitySummary, ActivityDetailContent):
-    pass
-
-
-class EventDetail(EventSummary, ActivityDetailContent):
-    pass
-
-
-class ActivityDetail(RootModel[
-    Annotated[ScheduledActivityDetail | EventDetail, Field(discriminator="kind")]
-]):
-    pass
-
-
-class OrganizerPermissions(BaseModel):
-    access_scheduling: bool
-
-
-class OrganizerIdentity(BaseModel):
-    email: str = Field(json_schema_extra={"format": "email"})
-    permissions: OrganizerPermissions
 
 
 class CycleSummary(BaseModel):
@@ -231,16 +145,6 @@ class RegisterActivity(RootModel[
     pass
 
 
-class ErrorDetail(BaseModel):
-    code: str
-    message: str
-    activity_id: str | None = Field(default=None, description="二重掲載の際に返す既存の予定ID。")
-
-
-class ApiError(BaseModel):
-    error: ErrorDetail
-
-
 # サンプルには異なる操作時点のデータを使う。
 MONTH = "2027-01"
 CYCLE_ID = "sch_202701"
@@ -318,20 +222,6 @@ ACTIVITY_DETAIL = {
     "official_event_url": None,
     "google_calendar": {"status": "pending", "event_url": None},
 }
-WEEKDAY_ACTIVITY = {
-    "id": "act_20270122",
-    "kind": "activity",
-    "title": "対面活動",
-    "status": "confirmed",
-    "location": CLASSROOM,
-    "occurrences": [
-        {
-            "date": "2027-01-22",
-            "starts_at": "2027-01-22T17:00:00+09:00",
-            "ends_at": "2027-01-22T20:00:00+09:00",
-        }
-    ],
-}
 CYCLE_SUMMARY = {"id": CYCLE_ID, "kind": "activity", "title": CYCLE_TITLE, "status": "collecting"}
 SETUP = {
     "kind": "activity",
@@ -377,22 +267,22 @@ def error(code, message, **details):
 UNAUTHORIZED = response(
     "Workerに届いた認証情報が無効または期限切れ。",
     ApiError,
-    error("unauthenticated", "運営ページでログインしてください。"),
+    UNAUTHORIZED_BODY,
 )
 FORBIDDEN = response(
     "運営権限、またはこの調整回への回答権限が不足している。",
     ApiError,
-    error("forbidden", "この操作を行う権限がありません。"),
+    FORBIDDEN_BODY,
 )
 NOT_FOUND = response(
     "指定された予定または調整回が見つからない。",
     ApiError,
-    error("not_found", "指定されたデータが見つかりません。"),
+    NOT_FOUND_BODY,
 )
 VALIDATION_ERROR = response(
     "入力が仕様と一致しない。",
     ApiError,
-    error("validation_error", "入力内容を確認してください。"),
+    VALIDATION_ERROR_BODY,
 )
 IDEMPOTENCY_CONFLICT = error("idempotency_key_reused", "同じキーで異なる内容は登録できません。")
 ANSWERS_CLOSED = error("answers_closed", "回答受付は終了しました。")
@@ -450,45 +340,10 @@ def operation(
     return spec
 
 
-ACTIVITIES = "活動予定（仕様案）"
-IDENTITY = "運営認証（仕様案）"
 SCHEDULING = "日程調整（仕様案）"
 REGISTRATION = "日程登録（仕様案）"
 
 PLANNED_PATHS = {
-    "/api/activities": {
-        "get": operation(
-            ACTIVITIES, "月間の活動一覧", "指定月に掲載された対面活動・イベントと注記を取得する。",
-            "list_activities",
-            {
-                "200": response(
-                    "月間の活動一覧。予定や注記がない場合は対応する配列が空。",
-                    ActivityList,
-                    {"month": MONTH, "time_zone": "Asia/Tokyo", "items": [WEEKDAY_ACTIVITY, EVENT],
-                     "notes": [{"date": "2027-01-08", "label": "活動準備日"}]},
-                ),
-                "422": VALIDATION_ERROR,
-            },
-            parameters=(month_parameter(),),
-        ),
-    },
-    "/api/activities/{activity_id}": {
-        "get": operation(
-            ACTIVITIES, "活動詳細", "予定の全開催日、当日の案内、公式URL、共有カレンダーの連携結果を取得する。",
-            "get_activity",
-            {"200": response("活動詳細。", ActivityDetail, EVENT_DETAIL), "404": NOT_FOUND},
-            parameters=(id_parameter("activity_id", EVENT["id"]),),
-        ),
-    },
-    "/api/me": {
-        "get": operation(
-            IDENTITY, "ログイン中の運営メンバー", "Cloudflare Access の認証情報から本人を特定する。",
-            "get_organizer_identity",
-            {"200": response("メールアドレスと権限。", OrganizerIdentity,
-                             {"email": "organizer@example.com", "permissions": {"access_scheduling": True}})},
-            organizer=True,
-        ),
-    },
     "/api/scheduling": {
         "get": operation(
             SCHEDULING, "月間の調整回一覧", "対象月の調整回を取得する。",
@@ -656,12 +511,12 @@ PLANNED_PATHS = {
 }
 
 API_MODELS = (
-    ActivityList, ActivityDetail, OrganizerIdentity, CycleList, CycleSetup, OpenCycle,
+    ActivityDetail, CycleList, CycleSetup, OpenCycle,
     CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, RegisterActivity, ApiError,
 )
 
 
-def add_planned_api(schema):
+def add_planned_api(schema, registered_operations: set[tuple[str, str]]):
     """FastAPI が生成した既存ルートの仕様に、未実装の操作と型を加える。"""
     _, definitions = models_json_schema(
         [(model, "validation") for model in API_MODELS],
@@ -679,6 +534,6 @@ def add_planned_api(schema):
         ),
     }
     for path, operations in PLANNED_PATHS.items():
-        existing = schema["paths"].setdefault(path, {})
         for method, spec in operations.items():
-            existing.setdefault(method, spec)
+            if (method, path) not in registered_operations:
+                schema["paths"].setdefault(path, {}).setdefault(method, spec)

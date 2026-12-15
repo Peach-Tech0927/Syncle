@@ -15,6 +15,7 @@
 (cd frontend && npm ci && npm run build)
 cd backend
 uv sync --locked
+uv run --locked pywrangler d1 migrations apply DB --local
 uv run --locked pywrangler dev --local
 ```
 
@@ -25,7 +26,7 @@ uv run --locked pywrangler dev --local
 | URL | 確認内容 |
 | --- | --- |
 | `http://127.0.0.1:8787/` | 「対面活動自動化 bot」の初期画面が表示される |
-| `http://127.0.0.1:8787/docs` | Swagger UI で API の仕様案を確認し、実装済みのヘルスチェックを試せる |
+| `http://127.0.0.1:8787/docs` | Swagger UI で API の仕様案を確認し、実装済みの API を試せる |
 | `http://127.0.0.1:8787/openapi.json` | OpenAPI 仕様を取得できる |
 | `http://127.0.0.1:8787/health` | API が `{"status":"ok"}` を返す |
 | `http://127.0.0.1:8787/health/db` | Worker が D1 に `SELECT 1` を実行し、`{"status":"ok"}` を返す |
@@ -42,17 +43,33 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 
 フロントエンド単体で開発するときは `frontend/` で `npm run dev` を使えます。型チェックとビルドは `npm run typecheck` と `npm run build` で実行します。
 
+## Cloudflare Access と本人確認
+
+Worker の環境変数に次の2つを設定します。ローカルでは `backend/.dev.vars` を使います。
+
+- `CF_ACCESS_ISSUER` はチームの発行者 URL（例 `https://team.cloudflareaccess.com`、末尾のスラッシュなし）
+- `CF_ACCESS_AUD` は対象の Access アプリケーションの Audience タグ
+
+ブラウザーの認証は `CF_Authorization` Cookie を使います。Worker は Access が付けた `Cf-Access-Jwt-Assertion` を受け取り、設定した発行者の `/cdn-cgi/access/certs` の公開鍵で RS256 署名を検証します。発行者、対象アプリ、有効期限、メールアドレスも確認します。ローカルで Access を経由せずに `GET /api/me` を呼ぶと、Cookie やメールのヘッダーがあっても `401` になります。
+
+検証済みのメールアドレスが D1 の `organizers.email` に一致しなければ `403`、登録済みなら `200` で `email` と `permissions.access_scheduling` を返します。権限が `false` の場合も本人情報を取得できます。
+
+ほかの運営向け API では、ルートの引数を `organizer: Organizer = Depends(require_scheduling_organizer)` とします（`from auth import Organizer, require_scheduling_organizer`）。日程調整の権限がなければ `403` になります。認可後は `organizer.id`（D1 の文字列 ID）と `organizer.email` を参照できます。OpenAPI には `openapi_extra={"security": [{"CloudflareAccess": []}]}` と、`401`・`403` の `ApiError` を指定します。
+
+認証のテストでは、JWT を Node.js の Web Crypto で生成した一時鍵で署名します。実際の Access との通信はテストの対象外です。
+
 ## マージ前の CI
 
-`main` 宛ての PR では、型チェックとビルドの後に、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
+`main` 宛ての PR では、フロントエンドの型チェックとビルド、バックエンドの pytest を実行し、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
 
 ```sh
 (cd frontend && npm ci && npm run typecheck && npm run build && npx playwright install chromium)
-(cd backend && uv sync --locked && uv run --locked python scripts/check_d1_migrations.py origin/main)
+(cd backend && uv sync --locked && uv run --locked pytest)
+(cd backend && uv run --locked python scripts/check_d1_migrations.py origin/main)
 (cd frontend && npm run test:integration)
 ```
 
-マイグレーションテストは毎回空のローカル D1 を作ります。比較先にマイグレーションがある場合は、そのスキーマにデータを保存してから更新し、データが残ることも検証します。Playwright は `127.0.0.1:8788` でテスト用の Worker を起動します。
+マイグレーションテストは毎回空のローカル D1 を作ります。比較先にマイグレーションがある場合は、そのスキーマにデータを保存してから更新し、データが残ることも検証します。Playwright は空のローカル D1 にマイグレーションと `backend/tests/seed.sql` を適用し、`127.0.0.1:8788` でテスト用の Worker を起動します。
 
 ## Cron Triggers と Web Push の設定
 
