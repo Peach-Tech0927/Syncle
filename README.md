@@ -56,19 +56,16 @@ Worker の環境変数に次の2つを設定します。ローカルでは `back
 
 ほかの運営向け API では、ルートの引数を `organizer: Organizer = Depends(require_scheduling_organizer)` とします（`from auth import Organizer, require_scheduling_organizer`）。日程調整の権限がなければ `403` になります。認可後は `organizer.id`（D1 の文字列 ID）と `organizer.email` を参照できます。OpenAPI には `openapi_extra={"security": [{"CloudflareAccess": []}]}` と、`401`・`403` の `ApiError` を指定します。
 
-バックエンドの単体テストは `backend/` で次を実行します。JWT はテストの実行時に Node.js の Web Crypto で生成した一時鍵で署名します。実際の Access との通信はテストの対象外です。
-
-```sh
-uv run --locked --with pytest --with httpx pytest
-```
+認証のテストでは、JWT を Node.js の Web Crypto で生成した一時鍵で署名します。実際の Access との通信はテストの対象外です。
 
 ## マージ前の CI
 
-`main` 宛ての PR では、型チェックとビルドの後に、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
+`main` 宛ての PR では、フロントエンドの型チェックとビルド、バックエンドの pytest を実行し、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
 
 ```sh
 (cd frontend && npm ci && npm run typecheck && npm run build && npx playwright install chromium)
-(cd backend && uv sync --locked && uv run --locked python scripts/check_d1_migrations.py origin/main)
+(cd backend && uv sync --locked && uv run --locked pytest)
+(cd backend && uv run --locked python scripts/check_d1_migrations.py origin/main)
 (cd frontend && npm run test:integration)
 ```
 

@@ -8,6 +8,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx",
+    "pytest",
     "workers-py",
     "workers-runtime-sdk",
 ]

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Outlet, Scripts } from "react-router";
+import { Header } from "./components/Header";
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
@@ -33,5 +34,10 @@ export default function App() {
     }
   }, []);
 
-  return <Outlet />;
+  return (
+    <>
+      <Header />
+      <Outlet />
+    </>
+  );
 }

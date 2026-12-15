@@ -28,6 +28,15 @@ def _has_previous_month(month: str) -> str:
 SchedulingMonth = Annotated[Month, AfterValidator(_has_previous_month)]
 
 
+def _reject_fractional_seconds(value):
+    # 日時は秒単位で保存する。datetime はマイクロ秒より細かい桁を切り捨てるため、変換前の値で秒未満を拒否する。
+    if isinstance(value, str) and ("." in value or "," in value):
+        raise ValueError("秒未満は指定できません。")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("秒未満は指定できません。")
+    return value
+
+
 class ActivityClassroom(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -57,6 +66,11 @@ class Occurrence(BaseModel):
     starts_at: AwareDatetime | None
     ends_at: AwareDatetime | None
 
+    @field_validator("starts_at", "ends_at", mode="before")
+    @classmethod
+    def reject_fractional_seconds(cls, value):
+        return _reject_fractional_seconds(value)
+
 
 class ActivitySummary(BaseModel):
     id: str
@@ -73,6 +87,34 @@ class ScheduledActivitySummary(ActivitySummary):
 class EventSummary(ActivitySummary):
     kind: Literal["event"]
     location: Location | None
+
+
+class RegistrationContent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1)
+    description: str | None = None
+    participant_note: str | None = None
+
+
+class RegisterScheduledActivity(RegistrationContent):
+    kind: Literal["activity"]
+    cycle_id: str
+    candidate_id: str
+    location: ActivityClassroom | None = None
+
+
+class RegisterEvent(RegistrationContent):
+    kind: Literal["event"]
+    location: Location | None = None
+    occurrences: list[Occurrence] = Field(min_length=1)
+    official_event_url: HttpUrl | None = None
+
+
+class RegisterActivity(RootModel[
+    Annotated[RegisterScheduledActivity | RegisterEvent, Field(discriminator="kind")]
+]):
+    pass
 
 
 class CalendarNote(BaseModel):
@@ -169,12 +211,7 @@ class CandidateTimes(BaseModel):
     @field_validator("starts_at", "ends_at", mode="before")
     @classmethod
     def reject_fractional_seconds(cls, value):
-        # 日時は秒単位で保存する。変換時にマイクロ秒より細かい桁が切り捨てられるため、変換前の値で確認する。
-        if isinstance(value, str) and ("." in value or "," in value):
-            raise ValueError("秒未満は指定できません。")
-        if isinstance(value, float) and not value.is_integer():
-            raise ValueError("秒未満は指定できません。")
-        return value
+        return _reject_fractional_seconds(value)
 
 
 class Candidate(CandidateTimes):

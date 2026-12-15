@@ -163,6 +163,38 @@ test("scheduling routes require Cloudflare Access and document valid examples", 
   }
 });
 
+test("POST /api/organizer/activities requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/organizer/activities"].post;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["201", "401", "403", "404", "409", "422"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "Idempotency-Key", in: "header" }));
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const payloads = [["request", operation.requestBody], ...Object.entries(operation.responses)];
+  for (const [kind, payload] of payloads) {
+    const content = payload.content["application/json"];
+    const validate = ajv.compile({ ...content.schema, components: document.components });
+    const examples = "example" in content
+      ? [content.example]
+      : Object.values(content.examples ?? {}).map(({ value }) => value);
+    expect(examples.length, kind).toBeGreaterThan(0);
+    for (const example of examples) {
+      expect(validate(example), `${kind}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+    }
+  }
+
+  // Access を経由しないローカル Worker では、掲載する前に 401 を返す。
+  const data = operation.requestBody.content["application/json"].examples.activity.value;
+  const response = await request.post("/api/organizer/activities", { data });
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+});
+
 test("GET /api/activities/{activity_id} returns the detail saved in D1", async ({ request }) => {
   const response = await request.get("/api/activities/evt_multi_day");
   expect(response.status()).toBe(200);
