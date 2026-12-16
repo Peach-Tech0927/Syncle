@@ -7,7 +7,7 @@ export const activities = [
   {
     id: "act-1",
     kind: "in_person",
-    title: "定例活動",
+    title: "対面活動",
     status: "published",
     location_json: { building: "9号館", room: "405号室" },
   },
