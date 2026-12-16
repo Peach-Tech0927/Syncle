@@ -30,13 +30,13 @@ export default function Check() {
         >
           <button
             onClick={() => setSearchParams({ month: preMonth })}
-            style={{ width: "40px", height: "40px" }}
+            style={{ width: "44px", height: "44px" }}
           >
             ＜
           </button>
           <button
             onClick={() => setSearchParams({ month: nextMonth })}
-            style={{ width: "40px", height: "40px" }}
+            style={{ width: "44px", height: "44px" }}
           >
             ＞
           </button>
