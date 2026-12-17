@@ -369,34 +369,6 @@ PLANNED_PATHS = {
             ),
         ),
     },
-    "/api/scheduling/{cycle_id}": {
-        "get": operation(
-            SCHEDULING, "調整回の詳細",
-            "固定した候補日時、本人の回答、回答人数を取得する。集計後は日程登録で選べる候補日を返す。",
-            "get_scheduling_cycle",
-            {
-                "200": response(
-                    "調整回の最新状態。", CycleEnvelope,
-                    examples={
-                        "collecting": {"cycle": OPEN_CYCLE},
-                        "aggregated": {
-                            "cycle": {
-                                **OPEN_CYCLE, "status": "aggregated", "my_response": MY_RESPONSE,
-                                "progress": {"submitted": 5, "total": 5},
-                                "result": {"eligible_candidate_ids": ["cand_23"]},
-                            }
-                        },
-                        "no_match": {
-                            "cycle": {**OPEN_CYCLE, "status": "no_match",
-                                      "result": {"reason": "no_eligible_candidate"}}
-                        },
-                    },
-                ),
-                "404": NOT_FOUND,
-            },
-            organizer=True, parameters=(id_parameter("cycle_id", CYCLE_ID),),
-        ),
-    },
     "/api/scheduling/{cycle_id}/my-response": {
         "put": operation(
             SCHEDULING, "本人の参加可能日を保存",
