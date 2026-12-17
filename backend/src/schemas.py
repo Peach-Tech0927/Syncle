@@ -136,6 +136,25 @@ class ActivityDetail(RootModel[
     pass
 
 
+class CandidateTimes(BaseModel):
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+class RegistrationCandidate(CandidateTimes):
+    cycle_id: str
+    candidate_id: str
+    title: str
+    available_count: int = Field(ge=0)
+    registration_status: Literal["unregistered", "registered"]
+    activity_id: str | None
+
+
+class RegistrationCandidateList(BaseModel):
+    month: Month
+    items: list[RegistrationCandidate]
+
+
 class ErrorDetail(BaseModel):
     code: str
     message: str

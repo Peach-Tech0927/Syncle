@@ -152,6 +152,33 @@ test("POST /api/organizer/activities requires Cloudflare Access and documents va
   });
 });
 
+test("GET /api/organizer/activity-candidates requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/organizer/activity-candidates"].get;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.operationId).toBe("list_activity_registration_candidates");
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403", "422"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "month", in: "query", required: true }));
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  for (const [status, { content }] of Object.entries(operation.responses)) {
+    const { schema, example } = content["application/json"];
+    const validate = ajv.compile({ ...schema, components: document.components });
+    expect(validate(example), `${status}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+  }
+
+  // Access を経由しないローカル Worker では、月の検証より前に 401 を返す。
+  for (const url of ["/api/organizer/activity-candidates?month=2027-01", "/api/organizer/activity-candidates"]) {
+    const response = await request.get(url);
+    expect(response.status(), url).toBe(401);
+    expect(await response.json(), url).toEqual({
+      error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+    });
+  }
+});
+
 test("GET /api/activities/{activity_id} returns the detail saved in D1", async ({ request }) => {
   const response = await request.get("/api/activities/evt_multi_day");
   expect(response.status()).toBe(200);
