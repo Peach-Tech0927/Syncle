@@ -285,6 +285,26 @@ def test_concurrent_replays_open_one_cycle(db, set_now):
     assert len(rows(db, "scheduling_cycles")) == 1
 
 
+def test_replay_committed_after_the_first_check(db, set_now, monkeypatch):
+    """最初の再送確認と登録済みの確認の間に、同じキーと内容の先行リクエストがコミットした場合。"""
+    replay = scheduling._replay
+    data = OpenCycle.model_validate(payload())
+    leading = []
+
+    async def commit_between_checks(*args):
+        saved = await replay(*args)
+        if not leading:
+            monkeypatch.setattr(scheduling, "_replay", replay)
+            leading.append(await scheduling.open_cycle(db, "a", data, "save"))
+            monkeypatch.setattr(scheduling, "_replay", commit_between_checks)
+        return saved
+
+    monkeypatch.setattr(scheduling, "_replay", commit_between_checks)
+    retried = asyncio.run(scheduling.open_cycle(db, "a", data, "save"))
+    assert retried == leading[0]
+    assert len(rows(db, "scheduling_cycles")) == len(rows(db, "api_idempotency_keys")) == 1
+
+
 @pytest.mark.parametrize("key, code", [("save", "idempotency_key_reused"), (None, "cycle_already_exists")])
 def test_concurrent_requests_conflict(db, set_now, key, code):
     _, second = race(db, (payload(), key), (payload(times("17")), key))

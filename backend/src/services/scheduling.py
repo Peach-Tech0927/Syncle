@@ -73,6 +73,17 @@ async def _replay(db: Any, organizer_id: str, key: str, digest: str) -> CycleEnv
     return CycleEnvelope.model_validate_json(rows[0]["response_json"])
 
 
+async def _saved_or_cycle_exists(db: Any, organizer_id: str, key: str | None, digest: str) -> CycleEnvelope:
+    """同じ月の調整回が登録済みのときに呼ぶ。
+
+    最初の再送確認の後で、同じキーと内容の先行リクエストが登録した場合は、その応答を返す。
+    それ以外は 409 とする。
+    """
+    if key and (saved := await _replay(db, organizer_id, key, digest)):
+        return saved
+    raise ConflictError(CYCLE_EXISTS_BODY)
+
+
 def _build_cycle(data: OpenCycle, member_count: int) -> Cycle:
     year, month = data.target_month.split("-")
     answer_deadline, decision_deadline = cycle_deadlines(data.target_month)
@@ -126,7 +137,7 @@ async def open_cycle(
     if idempotency_key and (saved := await _replay(db, organizer_id, idempotency_key, digest)):
         return saved
     if await _existing_cycle_id(db, data.target_month):
-        raise ConflictError(CYCLE_EXISTS_BODY)
+        return await _saved_or_cycle_exists(db, organizer_id, idempotency_key, digest)
     # 締切の 23:59:59 は、その1秒間が終わるまで受付中とする。
     if _now().replace(microsecond=0) > cycle_deadlines(data.target_month)[0]:
         raise ConflictError(ANSWERS_CLOSED_BODY)
@@ -146,9 +157,9 @@ async def open_cycle(
         await db.batch(statements)
     except Exception:
         # 同時に届いた別のリクエストが先に登録した場合は、保存済みの内容から応答を決める。
+        if await _existing_cycle_id(db, data.target_month):
+            return await _saved_or_cycle_exists(db, organizer_id, idempotency_key, digest)
         if idempotency_key and (saved := await _replay(db, organizer_id, idempotency_key, digest)):
             return saved
-        if await _existing_cycle_id(db, data.target_month):
-            raise ConflictError(CYCLE_EXISTS_BODY) from None
         raise
     return envelope
