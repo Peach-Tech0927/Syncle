@@ -25,6 +25,10 @@ export default function ActivityDetail() {
   return (
     <>
       <p> {activity.title}</p>
+      <p>
+        {activity.location_json &&
+          `${activity.location_json.building}${activity.location_json.room}`}
+      </p>
       <ul>
         {occurrences.map((o) => (
           <li key={o.id}>
