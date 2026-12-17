@@ -1,6 +1,5 @@
-import { useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams, Link } from "react-router";
 import { activities, activityOccurrences } from "../mock";
-import { Link } from "react-router";
 
 const youbi = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -48,9 +47,9 @@ export default function ActivityDetail() {
           <>
             <p>当日の案内</p>
             <p>{activity.notice}</p>
-            <Link to={`/check?month=${month}`}>閉じる</Link>
           </>
         )}
+        <Link to={`/check?month=${month}`}>閉じる</Link>
       </p>
     </>
   );
