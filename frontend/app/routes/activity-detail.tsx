@@ -37,28 +37,55 @@ export default function ActivityDetail() {
       </>
     );
   }
+
   const month = occurrence.local_date.slice(0, 7);
 
   return (
-    <>
-      <p>{activity.title}</p>
+    <div
+      style={{
+        border: "3px solid #e3e3e6",
+        borderRadius: "16px",
+        padding: "32px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <h1 style={{ fontSize: "24px", margin: "0px" }}>{activity.title}</h1>
+        <Link
+          to={`/check?month=${month}`}
+          style={{
+            border: "2px solid #e3e3e6",
+            borderRadius: "999px",
+            padding: "8px 20px",
+            textDecoration: "none",
+            color: "inherit",
+          }}
+        >
+          閉じる
+        </Link>
+      </div>
       <p>
+        {makeDate(occurrence.local_date)}
+        <span style={{ marginLeft: "1.0em" }}>
+          {occurrence.starts_at &&
+            `${occurrence.starts_at}～${occurrence.ends_at ?? ""}`}
+        </span>
+      </p>
+      <p style={{ fontWeight: "bold", fontSize: "20px" }}>
         {activity.location_json &&
           `${activity.location_json.building}${activity.location_json.room}`}
       </p>
-      <p>
-        {makeDate(occurrence.local_date)}
-        <br />
-        {occurrence.starts_at &&
-          `${occurrence.starts_at}～${occurrence.ends_at ?? ""}`}
-      </p>
       {activity.notice && (
         <>
-          <p>当日の案内</p>
+          <p style={{ fontWeight: "bold" }}>当日の案内</p>
           <p>{activity.notice}</p>
         </>
       )}
-      <Link to={`/check?month=${month}`}>閉じる</Link>
-    </>
+    </div>
   );
 }
