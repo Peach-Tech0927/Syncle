@@ -10,6 +10,7 @@ export const activities = [
     title: "対面活動",
     status: "published",
     location_json: { building: "9号館", room: "405号室" },
+    notice: "会場や持ち物は運営からのお知らせを確認してください。",
   },
   {
     id: "act-2",
