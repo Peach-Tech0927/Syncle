@@ -1,5 +1,6 @@
 import { useParams, useSearchParams } from "react-router";
 import { activities, activityOccurrences } from "../mock";
+import { Link } from "react-router";
 
 const youbi = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -28,6 +29,8 @@ export default function ActivityDetail() {
     return <p>開催日が見つかりません</p>;
   }
 
+  const month = occurrence.local_date.slice(0, 7);
+
   return (
     <>
       <p>{activity.title}</p>
@@ -44,7 +47,8 @@ export default function ActivityDetail() {
         {activity.notice && (
           <>
             <p>当日の案内</p>
-            {activity.notice}
+            <p>{activity.notice}</p>
+            <Link to={`/check?month=${month}`}>閉じる</Link>
           </>
         )}
       </p>
