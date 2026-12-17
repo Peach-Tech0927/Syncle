@@ -49,6 +49,15 @@
 | `api_idempotency_keys` | 再送キー、リクエストのハッシュ、成功時の HTTP ステータスと応答本文 |
 | `calendar_event_syncs` | 開催日ごとの共有カレンダーの予定 ID、登録状況、再試行情報 |
 | `activity_notification_jobs` | 予定ごとの通知状況と再試行情報 |
+| `discord_notifications` | Discord への投稿予約、送信状態、メッセージ ID、再試行情報 |
+
+## Discord 通知
+
+対面活動と日程調整の通知は `discord_notifications` に1件ずつ予約します。`id` は呼び出し側が決める通知の識別子（例 `activity:{activity_id}:published`）で、同じ ID の予約は1件だけ保存されます。状態は `pending`（送信待ち・再試行待ち）、`sending`（送信中）、`sent`（送信済み）、`failed`（失敗）です。
+
+毎分の Cron は `next_attempt_at` を過ぎた通知を条件付き UPDATE で1件ずつ確保し、`sending` にして2分間の処理期限とトークンを設定します。Cron が重複して動いても、同じ通知を確保できるのは1つの実行だけです。投稿には通知 ID から作った `nonce` と `enforce_nonce` を付けるため、タイムアウト後に数分以内に再試行しても Discord は既存のメッセージを返し、二重に投稿しません。
+
+送信に成功すると `sent` にしてメッセージ ID と送信日時を保存します。タイムアウト、通信エラー、`429`、`5xx` は1・2・4・8・16分後に再試行し、6回目でも失敗したら `failed` にします。トークンや権限、チャンネル ID の誤りなど `4xx` の応答はすぐに `failed` にします。`failed` の通知は `retry_failed_notification` で再び送信対象にできます。
 
 ## ER図
 
@@ -172,7 +181,7 @@ erDiagram
 
 ## 初回マイグレーション
 
-初回マイグレーションで13テーブルを作成します。各テーブルは `STRICT` とし、必須列に `NOT NULL` を指定しています。日時は固定桁の UTC 文字列、開催日や候補日は日本時間の `YYYY-MM-DD` として扱う設計です。 [マイグレーション SQL](../migrations/0001_initial.sql)
+初回マイグレーションで13テーブルを作成します。2回目のマイグレーションで `discord_notifications` を追加します。各テーブルは `STRICT` とし、必須列に `NOT NULL` を指定しています。日時は固定桁の UTC 文字列、開催日や候補日は日本時間の `YYYY-MM-DD` として扱う設計です。 [マイグレーション SQL](../migrations/0001_initial.sql)
 
 | インデックスの対象 | 用途 |
 | --- | --- |

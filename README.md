@@ -73,6 +73,8 @@ Worker の環境変数に次の2つを設定します。ローカルでは `back
 
 ## Cron Triggers と Web Push の設定
 
-- **Cron Triggers** は `backend/wrangler.jsonc` の `triggers.crons` が空の初期設定です。日程調整ジョブの実装時に、Python Worker のスケジュール処理と UTC の cron 式を追加します。日程調整の締切は日本時間（`Asia/Tokyo`）で判定します。 [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+- **Cron Triggers** は `backend/wrangler.jsonc` の `triggers.crons` で毎分実行します。日程調整ジョブを追加するときも同じスケジュール処理（`backend/src/scheduled.py`）から呼び出します。日程調整の締切は日本時間（`Asia/Tokyo`）で判定します。 [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+
+- **Discord 通知** は Cron が送信予定時刻を迎えた通知を投稿します。Bot トークンは Worker Secret `DISCORD_BOT_TOKEN`（`uv run --locked pywrangler secret put DISCORD_BOT_TOKEN`）に、投稿先のチャンネル ID は `DISCORD_CHANNEL_ID` に設定します。ローカルでは `backend/.dev.vars` を使い、トークンが未設定なら送信しません。通知は `services.discord_notifications.enqueue_notification` で通知 ID を付けて予約し、送信状態と Discord のメッセージ ID は D1 の `discord_notifications` に保存します。ローカルで定期処理を試すには `pywrangler dev --local --test-scheduled` で起動し、`/cdn-cgi/handler/scheduled` を開きます。 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 - **Web Push** は `backend/.dev.vars.example` に VAPID の公開鍵・秘密鍵・連絡先の変数名を用意しています。通知送信を実装する段階で、送信用 TypeScript Worker と Service Binding を設定し、VAPID 秘密鍵は送信側の Worker Secret に登録します。スマートフォンでの検証は HTTPS で行い、iPhone ではホーム画面に追加したアプリを起動します。 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [iPhone の Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
