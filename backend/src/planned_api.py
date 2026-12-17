@@ -5,13 +5,17 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
-from errors import FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
+from errors import (
+    ANSWERS_CLOSED_BODY, FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY,
+)
 from schemas import (
     MONTH_PATTERN,
     ActivityDetail,
     ApiError,
     Location,
     Month,
+    MyResponse,
+    Progress,
 )
 
 CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
@@ -54,27 +58,6 @@ class OpenCycle(BaseModel):
     candidates: list[CandidateTimes] = Field(
         min_length=1, description="対象月の日本時間で同じ日付につき1枠。開始と終了は同日。"
     )
-
-
-class Progress(BaseModel):
-    submitted: int = Field(ge=0)
-    total: int = Field(ge=0)
-
-
-class ResponseSelection(BaseModel):
-    available_candidate_ids: list[str] = Field(
-        description="参加可能な候補日のID。空配列は全候補日で参加不可という回答。",
-        json_schema_extra={"uniqueItems": True},
-    )
-
-
-class MyResponse(ResponseSelection):
-    submitted_at: AwareDatetime
-
-
-class SavedResponse(BaseModel):
-    my_response: MyResponse
-    progress: Progress
 
 
 class EligibleCandidates(BaseModel):
@@ -255,7 +238,7 @@ VALIDATION_ERROR = response(
     VALIDATION_ERROR_BODY,
 )
 IDEMPOTENCY_CONFLICT = error("idempotency_key_reused", "同じキーで異なる内容は登録できません。")
-ANSWERS_CLOSED = error("answers_closed", "回答受付は終了しました。")
+ANSWERS_CLOSED = ANSWERS_CLOSED_BODY
 
 
 def parameter(name, location, schema, description, *, required=True, example=None):
@@ -397,28 +380,6 @@ PLANNED_PATHS = {
             organizer=True, parameters=(id_parameter("cycle_id", CYCLE_ID),),
         ),
     },
-    "/api/scheduling/{cycle_id}/my-response": {
-        "put": operation(
-            SCHEDULING, "本人の参加可能日を保存",
-            "選んだ日を参加可、残りを参加不可として回答を保存する。"
-            "本人の識別には Worker が検証した Cloudflare Access の認証情報を使う。",
-            "save_scheduling_response",
-            {
-                "200": response("保存後の回答と回答人数。", SavedResponse,
-                                {"my_response": MY_RESPONSE, "progress": {"submitted": 4, "total": 5}}),
-                "404": NOT_FOUND,
-                "409": response("回答受付が終了している。", ApiError, ANSWERS_CLOSED),
-                "422": VALIDATION_ERROR,
-            },
-            organizer=True, parameters=(id_parameter("cycle_id", CYCLE_ID),),
-            request_body=json_content(
-                ResponseSelection, examples={
-                    "available_dates": {"available_candidate_ids": ["cand_23", "cand_24"]},
-                    "no_available_dates": {"available_candidate_ids": []},
-                },
-            ),
-        ),
-    },
     "/api/organizer/activity-candidates": {
         "get": operation(
             REGISTRATION, "掲載できる対面活動候補を取得",
@@ -443,7 +404,7 @@ PLANNED_PATHS = {
 
 API_MODELS = (
     ActivityDetail, CycleList, CycleSetup, OpenCycle,
-    CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, ApiError,
+    CycleEnvelope, RegistrationCandidateList, ApiError,
 )
 
 

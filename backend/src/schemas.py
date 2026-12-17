@@ -146,6 +146,34 @@ class ApiError(BaseModel):
     error: ErrorDetail
 
 
+class Progress(BaseModel):
+    submitted: int = Field(ge=0)
+    total: int = Field(ge=0)
+
+
+class ResponseSelection(BaseModel):
+    available_candidate_ids: list[str] = Field(
+        description="参加可能な候補日のID。空配列は全候補日で参加不可という回答。",
+        json_schema_extra={"uniqueItems": True},
+    )
+
+    @field_validator("available_candidate_ids")
+    @classmethod
+    def reject_duplicates(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("候補日のIDが重複しています。")
+        return value
+
+
+class MyResponse(ResponseSelection):
+    submitted_at: AwareDatetime
+
+
+class SavedResponse(BaseModel):
+    my_response: MyResponse
+    progress: Progress
+
+
 class OrganizerPermissions(BaseModel):
     access_scheduling: bool
 

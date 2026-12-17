@@ -4,8 +4,8 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import iter_route_contexts
 
 import events_get
-from errors import AccessError, handle_access_error, handle_validation_error
-from routers import me, registration
+from errors import AccessError, ApiFailure, handle_access_error, handle_api_failure, handle_validation_error
+from routers import me, registration, scheduling_response
 
 app = FastAPI(
     title="対面活動自動化 bot",
@@ -13,10 +13,12 @@ app = FastAPI(
 )
 app.add_exception_handler(RequestValidationError, handle_validation_error)
 app.add_exception_handler(AccessError, handle_access_error)
+app.add_exception_handler(ApiFailure, handle_api_failure)
 app.include_router(events_get.router)
 app.include_router(me.router)
 app.add_exception_handler(registration.RegistrationError, registration.handle_registration_error)
 app.include_router(registration.router)
+app.include_router(scheduling_response.router)
 
 
 @app.get("/health")

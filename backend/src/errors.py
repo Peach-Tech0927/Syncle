@@ -14,6 +14,7 @@ VALIDATION_ERROR_BODY = error_body("validation_error", "入力内容を確認し
 NOT_FOUND_BODY = error_body("not_found", "指定されたデータが見つかりません。")
 UNAUTHORIZED_BODY = error_body("unauthenticated", "運営ページでログインしてください。")
 FORBIDDEN_BODY = error_body("forbidden", "この操作を行う権限がありません。")
+ANSWERS_CLOSED_BODY = error_body("answers_closed", "回答受付は終了しました。")
 
 
 class AccessError(Exception):
@@ -21,6 +22,19 @@ class AccessError(Exception):
 
     def __init__(self, status: int):
         self.status = status
+
+
+class ApiFailure(Exception):
+    """ApiError の本文で返す業務上の失敗。"""
+
+    def __init__(self, status: int, body: dict):
+        self.status = status
+        self.body = body
+
+
+async def handle_api_failure(_request: Request, failure: ApiFailure) -> JSONResponse:
+    """業務上の失敗を ApiError の形式で返す。"""
+    return JSONResponse(failure.body, status_code=failure.status)
 
 
 async def handle_validation_error(_request: Request, _error: Exception) -> JSONResponse:
