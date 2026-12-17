@@ -1,5 +1,5 @@
 import { activityOccurrences, activities } from "../mock";
-import { makeDate } from "../utils/date";
+import { makeDate, makeDay } from "../utils/date";
 
 export function WeekendEvent({ year, month }: { year: number; month: number }) {
   const weekendOccurrences = activityOccurrences.filter((o) => {
@@ -15,17 +15,14 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
   );
   return (
     <>
-      <p>土日のイベント</p>
-      <p>
-        {year}
-        {month}
-      </p>
+      <p>イベント</p>
       {weekendActivities.map((a) => {
         const dates = weekendOccurrences.filter((o) => o.activity_id === a.id);
         return (
           <div key={a.id}>
             <p>{a.title}</p>
             <p>{makeDate(dates[0].local_date)}</p>
+            <p>～{makeDay(dates[dates.length - 1].local_date)}</p>
           </div>
         );
       })}
