@@ -1,4 +1,4 @@
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { activities, activityOccurrences } from "../mock";
 
 const youbi = ["日", "月", "火", "水", "木", "金", "土"];
@@ -12,32 +12,42 @@ function makeDate(date: string) {
 
 export default function ActivityDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const date = searchParams.get("date");
   const activity = activities.find((a) => a.id === id);
 
   if (!activity) {
     return <p>活動が見つかりません</p>;
   }
 
-  const occurrences = activityOccurrences.filter(
-    (o) => o.activity_id === activity.id,
+  const occurrence = activityOccurrences.find(
+    (o) => o.activity_id === activity.id && o.local_date === date,
   );
+
+  if (!occurrence) {
+    return <p>開催日が見つかりません</p>;
+  }
 
   return (
     <>
-      <p> {activity.title}</p>
+      <p>{activity.title}</p>
       <p>
         {activity.location_json &&
           `${activity.location_json.building}${activity.location_json.room}`}
       </p>
-      <ul>
-        {occurrences.map((o) => (
-          <li key={o.id}>
-            {makeDate(o.local_date)}
-            <br />
-            {o.starts_at && `${o.starts_at}～${o.ends_at ?? ""}`}
-          </li>
-        ))}
-      </ul>
+      <p>
+        {makeDate(occurrence.local_date)}
+        <br />
+        {occurrence.starts_at &&
+          `${occurrence.starts_at}～${occurrence.ends_at ?? ""}`}
+        <br />
+        {activity.notice && (
+          <>
+            <p>当日の案内</p>
+            {activity.notice}
+          </>
+        )}
+      </p>
     </>
   );
 }

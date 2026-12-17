@@ -18,6 +18,7 @@ export const activities = [
     title: "欅祭",
     status: "published",
     location_json: null,
+    notice: null,
   },
 ];
 
