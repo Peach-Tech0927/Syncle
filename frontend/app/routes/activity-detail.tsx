@@ -17,7 +17,12 @@ export default function ActivityDetail() {
   const activity = activities.find((a) => a.id === id);
 
   if (!activity) {
-    return <p>活動が見つかりません</p>;
+    return (
+      <>
+        <p>活動が見つかりません</p>
+        <Link to="/check">一覧に戻る</Link>
+      </>
+    );
   }
 
   const occurrence = activityOccurrences.find(
@@ -25,9 +30,13 @@ export default function ActivityDetail() {
   );
 
   if (!occurrence) {
-    return <p>開催日が見つかりません</p>;
+    return (
+      <>
+        <p>開催日が見つかりません</p>
+        <Link to="/check">一覧に戻る</Link>
+      </>
+    );
   }
-
   const month = occurrence.local_date.slice(0, 7);
 
   return (
@@ -42,15 +51,14 @@ export default function ActivityDetail() {
         <br />
         {occurrence.starts_at &&
           `${occurrence.starts_at}～${occurrence.ends_at ?? ""}`}
-        <br />
-        {activity.notice && (
-          <>
-            <p>当日の案内</p>
-            <p>{activity.notice}</p>
-          </>
-        )}
-        <Link to={`/check?month=${month}`}>閉じる</Link>
       </p>
+      {activity.notice && (
+        <>
+          <p>当日の案内</p>
+          <p>{activity.notice}</p>
+        </>
+      )}
+      <Link to={`/check?month=${month}`}>閉じる</Link>
     </>
   );
 }
