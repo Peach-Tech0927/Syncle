@@ -44,8 +44,26 @@ export default function Check() {
         </div>
       </div>
       <hr style={{ border: "none", borderTop: "1px solid #ddd" }} />
-      <WeekdayCalendar year={Number(year)} month={Number(mon)} />
-      <WeekendEvent year={Number(year)} month={Number(mon)} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "16px" }}>
+        <div
+          style={{
+            flex: "3 1 600px",
+            border: "1px solid #E3E3E6",
+            borderRadius: "10px",
+          }}
+        >
+          <WeekdayCalendar year={Number(year)} month={Number(mon)} />
+        </div>
+        <div
+          style={{
+            flex: "1 1 200px",
+            border: "1px solid #E3E3E6",
+            borderRadius: "10px",
+          }}
+        >
+          <WeekendEvent year={Number(year)} month={Number(mon)} />
+        </div>
+      </div>
     </>
   );
 }
