@@ -18,7 +18,7 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
   if (weekendActivities.length === 0) {
     return (
       <>
-        <p>イベント</p>
+        <p style={{ fontWeight: "bold" }}>イベント</p>
         <p>今月の土日の活動は現状ありません。</p>
       </>
     );
@@ -26,24 +26,38 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
 
   return (
     <>
-      <p>イベント</p>
+      <p style={{ fontWeight: "bold" }}>イベント</p>
       {weekendActivities.map((a) => {
         const dates = weekendOccurrences.filter((o) => o.activity_id === a.id);
         return (
-          <Link
-            key={a.id}
-            to={`/activities/${a.id}?date=${dates[0].local_date}`}
+          <div
             style={{
-              display: "block",
-              height: "100%",
-              color: "inherit",
-              textDecoration: "none",
+              backgroundColor: " #FFEBF3",
+              border: "1px solid #A1A1AA",
+              borderRadius: "10px",
             }}
           >
-            <p>{a.title}</p>
-            <p>{makeDate(dates[0].local_date)}</p>
-            <p>～{makeDay(dates[dates.length - 1].local_date)}</p>
-          </Link>
+            <Link
+              key={a.id}
+              to={`/activities/${a.id}?date=${dates[0].local_date}`}
+              style={{
+                display: "block",
+                height: "100%",
+                color: "inherit",
+                textDecoration: "none",
+              }}
+            >
+              <div style={{ paddingLeft: "15px" }}>
+                <p style={{ fontWeight: "bold" }}>{a.title}</p>
+                <p style={{ color: "#686873" }}>
+                  {makeDate(dates[0].local_date)}
+                </p>
+                <p style={{ color: "#686873" }}>
+                  ～{makeDay(dates[dates.length - 1].local_date)}
+                </p>
+              </div>
+            </Link>
+          </div>
         );
       })}
     </>

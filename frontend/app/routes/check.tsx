@@ -66,6 +66,7 @@ export default function Check() {
             flex: "1 1 200px",
             border: "1px solid #E3E3E6",
             borderRadius: "10px",
+            padding: "12px",
           }}
         >
           <WeekendEvent year={Number(year)} month={Number(mon)} />
