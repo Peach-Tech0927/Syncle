@@ -44,7 +44,14 @@ export default function Check() {
         </div>
       </div>
       <hr style={{ border: "none", borderTop: "1px solid #ddd" }} />
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "16px" }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "16px",
+          alignItems: "flex-start",
+        }}
+      >
         <div
           style={{
             flex: "3 1 600px",

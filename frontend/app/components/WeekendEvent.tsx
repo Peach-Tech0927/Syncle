@@ -14,6 +14,16 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
   const weekendActivities = activities.filter((a) =>
     weekendOccurrences.some((o) => a.id === o.activity_id),
   );
+
+  if (weekendActivities.length === 0) {
+    return (
+      <>
+        <p>イベント</p>
+        <p>今月の土日の活動は現状ありません。</p>
+      </>
+    );
+  }
+
   return (
     <>
       <p>イベント</p>
