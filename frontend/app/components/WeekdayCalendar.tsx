@@ -101,6 +101,7 @@ export function WeekdayCalendar({ year, month }: Props) {
                             <br />
                             {occ.starts_at}〜{occ.ends_at}
                           </div>
+                          {note && <div>{note.label}</div>}
                         </Link>
                       ) : (
                         <>
