@@ -18,6 +18,7 @@ export function Scheduling() {
         <>
           <p>回答画面（仮）</p>
           <p>回答締め切り {formatDeadline(mockCycle.answer_deadline_at)}</p>
+          <p>自動調整期限 {formatDeadline(mockCycle.decision_deadline_at)}</p>
         </>
       ) : (
         <p>受付準備（仮）</p>
