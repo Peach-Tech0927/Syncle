@@ -32,6 +32,9 @@ class Statement:
         row = self.execute().fetchone()
         return SimpleNamespace(**row) if row else None
 
+    async def all(self):
+        return {"results": [dict(row) for row in self.execute()]}
+
 
 class Database:
     def __init__(self):
