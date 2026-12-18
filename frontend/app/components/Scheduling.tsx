@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { monthFromNow } from "../utils/month";
+import { mockCycle } from "../types/mocks/scheduling";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
@@ -12,6 +13,12 @@ export function Scheduling() {
         <option value={monthFromNow(2)}>{monthFromNow(2)}</option>
       </select>
       <p>選択中：{month}</p>
+
+      {mockCycle.target_month === month ? (
+        <p>回答画面（仮）</p>
+      ) : (
+        <p>受付準備（仮）</p>
+      )}
     </div>
   );
 }
