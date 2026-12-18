@@ -272,6 +272,13 @@ class ResponseSelection(BaseModel):
         json_schema_extra={"uniqueItems": True},
     )
 
+    @field_validator("available_candidate_ids")
+    @classmethod
+    def reject_duplicates(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("候補日のIDが重複しています。")
+        return value
+
 
 class MyResponse(ResponseSelection):
     submitted_at: AwareDatetime

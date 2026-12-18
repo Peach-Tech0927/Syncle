@@ -195,6 +195,38 @@ test("POST /api/organizer/activities requires Cloudflare Access and documents va
   });
 });
 
+test("PUT /api/scheduling/{cycle_id}/my-response requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/scheduling/{cycle_id}/my-response"].put;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403", "404", "409", "422"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "cycle_id", in: "path", required: true }));
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const payloads = [["request", operation.requestBody], ...Object.entries(operation.responses)];
+  for (const [kind, payload] of payloads) {
+    const content = payload.content["application/json"];
+    const validate = ajv.compile({ ...content.schema, components: document.components });
+    const examples = "example" in content
+      ? [content.example]
+      : Object.values(content.examples ?? {}).map(({ value }) => value);
+    expect(examples.length, kind).toBeGreaterThan(0);
+    for (const example of examples) {
+      expect(validate(example), `${kind}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+    }
+  }
+
+  // Access を経由しないローカル Worker では、回答を保存する前に 401 を返す。
+  const data = operation.requestBody.content["application/json"].examples.available_dates.value;
+  const response = await request.put("/api/scheduling/sch_202701/my-response", { data });
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+});
+
 test("GET /api/organizer/activity-candidates requires Cloudflare Access and documents valid examples", async ({ request }) => {
   const document = await (await request.get("/openapi.json")).json();
   const operation = document.paths["/api/organizer/activity-candidates"].get;

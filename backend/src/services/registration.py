@@ -9,6 +9,7 @@ from schemas import (
     ActivityDetail, ApiError, ErrorDetail, GoogleCalendar, Occurrence, RegisterActivity,
     RegisterEvent, RegisterScheduledActivity,
 )
+from services.d1 import run_batch
 
 JST = timezone(timedelta(hours=9))
 OPERATION = "register_activity"
@@ -175,13 +176,7 @@ async def register_activity(
                     (organizer_id, operation, key, request_hash, response_status, response_json)
                 VALUES (?, ?, ?, ?, 201, ?)
             """).bind(organizer_id, OPERATION, key, digest, detail.model_dump_json()))
-        if sys.platform == "emscripten":
-            from pyodide.ffi import JsProxy, to_js
-
-            # Workers SDK のラッパーはリストを変換する。生の D1 バインディングだけ明示変換する。
-            if isinstance(db, JsProxy):
-                statements = to_js(statements)
-        await db.batch(statements)
+        await run_batch(db, statements)
     except Exception as exc:
         # 別のリクエストが先に確定した場合は、制約エラーの文言に依存せず結果を判定する。
         if key and (saved := await _replay(db, organizer_id, key, digest)):
