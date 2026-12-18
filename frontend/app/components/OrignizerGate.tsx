@@ -2,21 +2,21 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 
 export function OrganizerGate({ children }: { children: ReactNode }) {
-  const [authState, setAuthState] = useState("login");
+  const [authState, setAuthState] = useState("loading");
   const location = useLocation();
 
-  //   useEffect(() => {
-  //   fetch("/api/me").then((res) => {
-  //     if (res.status === 401) setAuthState("login");
-  //     else if (res.status === 403) setAuthState("forbidden");
-  //     else if (res.status === 200) {
-  //       res.json().then((data) => {
-  //         if (data.permissions.access_scheduling) setAuthState("ok");
-  //         else setAuthState("forbidden");
-  //       });
-  //     } else setAuthState("error");
-  //   });
-  //   }, []);
+  useEffect(() => {
+    fetch("/api/me").then((res) => {
+      if (res.status === 401) setAuthState("login");
+      else if (res.status === 403) setAuthState("forbidden");
+      else if (res.status === 200) {
+        res.json().then((data) => {
+          if (data.permissions.access_scheduling) setAuthState("ok");
+          else setAuthState("forbidden");
+        });
+      } else setAuthState("error");
+    });
+  }, []);
 
   if (authState === "loading") return <p>確認中…</p>;
   // 未ログイン画面
@@ -34,7 +34,6 @@ export function OrganizerGate({ children }: { children: ReactNode }) {
           <p
             style={{
               backgroundColor: "#F3F3F4",
-              border: "1px radius #F3F3F4",
               borderRadius: "3px",
             }}
           >
@@ -60,7 +59,6 @@ export function OrganizerGate({ children }: { children: ReactNode }) {
           <p
             style={{
               backgroundColor: "#F3F3F4",
-              border: "1px radius #F3F3F4",
               borderRadius: "3px",
             }}
           >
