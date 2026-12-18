@@ -2,6 +2,7 @@
 
 D1 の代わりにマイグレーションを適用した SQLite を使う。行は Workers SDK と同じく
 キーと属性の両方で参照できる辞書で返し、batch は1つのトランザクションで実行する。
+SQL の 'now' はテストで動かせる時計の時刻に置き換えて実行する。
 """
 
 import asyncio
@@ -21,8 +22,7 @@ from api_app import app
 from errors import AccessError, ApiFailure
 from planned_api import CYCLE_ID
 from schemas import ResponseSelection, SavedResponse
-from services import scheduling_response
-from services.scheduling_response import current_time, save_my_response
+from services.scheduling_response import save_my_response
 
 BACKEND = Path(__file__).resolve().parents[1]
 OTHER_CYCLE = "sch_202702"
@@ -39,16 +39,18 @@ class Row(dict):
 
 
 class Statement:
-    def __init__(self, connection, sql, params=()):
-        self.connection = connection
+    def __init__(self, database, sql, params=()):
+        self.database = database
         self.sql = sql
         self.params = params
 
     def bind(self, *params):
-        return Statement(self.connection, self.sql, params)
+        return Statement(self.database, self.sql, params)
 
     def execute(self):
-        return Row(results=[Row(row) for row in self.connection.execute(self.sql, self.params)])
+        # D1 と同じく、1つの文の中の 'now' はすべて実行時点の同じ時刻になる。
+        sql = self.sql.replace("'now'", f"'{self.database.now:%Y-%m-%d %H:%M:%S.%f}'")
+        return Row(results=[Row(row) for row in self.database.connection.execute(sql, self.params)])
 
     async def all(self):
         return self.execute()
@@ -66,14 +68,18 @@ class Database:
         for migration in sorted((BACKEND / "migrations").glob("*.sql")):
             self.connection.executescript(migration.read_text(encoding="utf-8"))
         self.batches = 0
+        self.now = NOW
+        # 書き込みの直前に呼ぶ。受付状態の確認から書き込みまでの間に起きることを再現する。
+        self.before_batch = lambda: None
 
     def prepare(self, sql):
-        return Statement(self.connection, sql)
+        return Statement(self, sql)
 
     async def batch(self, statements):
         # 競合するリクエストの読み取りが終わってから書き込む。
         await asyncio.sleep(0)
         self.batches += 1
+        self.before_batch()
         with self.connection:
             return [statement.execute() for statement in statements]
 
@@ -100,7 +106,6 @@ class SchedulingCase(unittest.IsolatedAsyncioTestCase):
             (CYCLE_ID, "a"), (CYCLE_ID, "b"), (CYCLE_ID, "viewer"), (OTHER_CYCLE, "a"),
         ])
         db.commit()
-        self.clock = self.enterContext(patch.object(scheduling_response, "current_time", return_value=NOW))
 
     def save(self, ids, organizer="a", cycle_id=CYCLE_ID):
         selection = ResponseSelection(available_candidate_ids=ids)
@@ -151,7 +156,7 @@ class SaveResponseTests(SchedulingCase):
     async def test_resubmission_replaces_answer_without_double_count(self):
         await self.save(["cand_16", "cand_23"])
         await self.save(["cand_23"], organizer="b")
-        self.clock.return_value = datetime(2026, 12, 16, 3, 0, 0, tzinfo=UTC)
+        self.db.now = datetime(2026, 12, 16, 3, 0, 0, tzinfo=UTC)
         result = await self.save(["cand_24"])
         self.assertEqual(result.my_response.submitted_at.isoformat(), "2026-12-16T12:00:00+09:00")
         self.assertEqual(result.progress.model_dump(), {"submitted": 2, "total": 3})
@@ -188,19 +193,19 @@ class SaveResponseTests(SchedulingCase):
 
     async def test_deadline_includes_its_last_second(self):
         # 締切の 23:59:59 中は受け付け、翌日 0:00:00 から締め切る。
-        self.clock.return_value = datetime(2026, 12, 19, 14, 59, 59, tzinfo=UTC)
+        self.db.now = datetime(2026, 12, 19, 14, 59, 59, tzinfo=UTC)
         result = await self.save(["cand_16"])
         self.assertEqual(result.my_response.submitted_at.isoformat(), "2026-12-19T23:59:59+09:00")
-        self.clock.return_value = datetime(2026, 12, 19, 15, 0, 0, tzinfo=UTC)
+        self.db.now = datetime(2026, 12, 19, 15, 0, 0, tzinfo=UTC)
         await self.check_failure(self.save(["cand_23"]), 409, "answers_closed")
         self.assertEqual(self.answers(), {"a": ("2026-12-19T14:59:59Z", ["cand_16"])})
 
-    def test_current_time_truncates_to_whole_seconds(self):
-        # 23:59:59.999 は締切の秒として扱う。
-        with patch.object(scheduling_response, "datetime") as clock:
-            clock.now.return_value = datetime(2026, 12, 19, 14, 59, 59, 999999, tzinfo=UTC)
-            self.assertEqual(current_time(), datetime(2026, 12, 19, 14, 59, 59, tzinfo=UTC))
-        clock.now.assert_called_once_with(UTC)
+    async def test_fraction_of_the_deadline_second_is_accepted(self):
+        # 23:59:59.999999 は締切の秒として受け付け、回答日時は秒に切り捨てる。
+        self.db.now = datetime(2026, 12, 19, 14, 59, 59, 999999, tzinfo=UTC)
+        result = await self.save(["cand_16"])
+        self.assertEqual(result.my_response.submitted_at.isoformat(), "2026-12-19T23:59:59+09:00")
+        self.assertEqual(self.answers(), {"a": ("2026-12-19T14:59:59Z", ["cand_16"])})
 
     async def test_invalid_candidates(self):
         for ids in (["missing"], ["cand_feb"], ["cand_16", "missing"]):
@@ -253,10 +258,33 @@ class ConcurrencyTests(SchedulingCase):
         self.db.connection.execute("""CREATE TRIGGER fail_choice BEFORE INSERT ON scheduling_response_choices
                                       WHEN NEW.candidate_id = 'cand_24'
                                       BEGIN SELECT RAISE(ABORT, 'failed choice'); END""")
-        self.clock.return_value = datetime(2026, 12, 16, tzinfo=UTC)
+        self.db.now = datetime(2026, 12, 16, tzinfo=UTC)
         with self.assertRaisesRegex(sqlite3.IntegrityError, "failed choice"):
             await self.save(["cand_23", "cand_24"])
         self.assertEqual(self.answers(), {"a": ("2026-12-15T10:30:00Z", ["cand_16"])})
+
+    async def test_submitted_at_is_the_write_time(self):
+        # 受付状態の確認後に時刻が進んでも、書き込んだ時点の時刻を保存して返す。
+        written = datetime(2026, 12, 15, 10, 30, 7, 500000, tzinfo=UTC)
+        self.db.before_batch = lambda: setattr(self.db, "now", written)
+        result = await self.save(["cand_16"])
+        self.assertEqual(result.my_response.submitted_at.isoformat(), "2026-12-15T19:30:07+09:00")
+        self.assertEqual(self.answers(), {"a": ("2026-12-15T10:30:07Z", ["cand_16"])})
+
+    async def test_deadline_passes_between_check_and_write(self):
+        await self.save(["cand_16"])
+        # 締切の秒中に受付状態を確認し、翌日 0:00:00 になってから書き込む。
+        self.db.now = datetime(2026, 12, 19, 14, 59, 59, 999999, tzinfo=UTC)
+        self.db.before_batch = lambda: setattr(self.db, "now", datetime(2026, 12, 19, 15, tzinfo=UTC))
+        await self.check_failure(self.save(["cand_23", "cand_24"]), 409, "answers_closed")
+        self.assertEqual(self.db.batches, 2)
+        self.assertEqual(self.answers(), {"a": ("2026-12-15T10:30:00Z", ["cand_16"])})
+
+    async def test_deadline_passes_before_first_write(self):
+        self.db.now = datetime(2026, 12, 19, 14, 59, 59, tzinfo=UTC)
+        self.db.before_batch = lambda: setattr(self.db, "now", datetime(2026, 12, 19, 15, 0, 1, tzinfo=UTC))
+        await self.check_failure(self.save([]), 409, "answers_closed")
+        self.assertEqual(self.answers(), {})
 
     async def test_raw_pyodide_batch(self):
         convert = Mock(side_effect=list)
@@ -334,7 +362,7 @@ class HttpTests(SchedulingCase):
                          (404, self.error("not_found", "指定されたデータが見つかりません。")))
 
     async def test_closed(self):
-        self.clock.return_value = datetime(2026, 12, 19, 15, tzinfo=UTC)
+        self.db.now = datetime(2026, 12, 19, 15, tzinfo=UTC)
         self.assertEqual(await self.put({"available_candidate_ids": []}),
                          (409, self.error("answers_closed", "回答受付は終了しました。")))
 
