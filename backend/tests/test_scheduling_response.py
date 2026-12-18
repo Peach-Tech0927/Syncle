@@ -49,7 +49,10 @@ class Statement:
 
     def execute(self):
         # D1 と同じく、1つの文の中の 'now' はすべて実行時点の同じ時刻になる。
-        sql = self.sql.replace("'now'", f"'{self.database.now:%Y-%m-%d %H:%M:%S.%f}'")
+        # SQLite の時計はミリ秒単位で、古い SQLite は小数6桁の時刻を丸めて次の秒に繰り上げる。
+        # 実際の時計と同じく、ミリ秒未満を切り捨てた UTC の時刻を渡す（.999999 は .999 になる）。
+        now = self.database.now.replace(tzinfo=None).isoformat(sep=" ", timespec="milliseconds")
+        sql = self.sql.replace("'now'", f"'{now}'")
         return Row(results=[Row(row) for row in self.database.connection.execute(sql, self.params)])
 
     async def all(self):
