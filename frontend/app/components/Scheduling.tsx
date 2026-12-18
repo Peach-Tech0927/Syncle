@@ -57,6 +57,9 @@ export function Scheduling() {
               </div>
             );
           })}
+          <button disabled={!mockCycle.candidates.every((c) => answers[c.id])}>
+            回答を送信
+          </button>
         </>
       ) : (
         <p>受付準備（仮）</p>
