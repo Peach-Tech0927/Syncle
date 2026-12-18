@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { monthFromNow, formatDeadline } from "../utils/month";
-import { mockCycle } from "../types/mocks/scheduling";
+import { mockCycle } from "../types/mocks/mockCycle";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
@@ -23,6 +23,16 @@ export function Scheduling() {
           <button onClick={() => setMode("available")}>参加可</button>
           <button onClick={() => setMode("unavailable")}>参加不可</button>
           <p>{mode}</p>
+
+          {mockCycle.candidates.map((c) => {
+            return (
+              <>
+                <ul>
+                  <li key={c.id}>{c.starts_at}</li>
+                </ul>
+              </>
+            );
+          })}
         </>
       ) : (
         <p>受付準備（仮）</p>
