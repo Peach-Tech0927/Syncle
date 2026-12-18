@@ -86,7 +86,7 @@ export function WeekdayCalendar({ year, month }: Props) {
                     >
                       {activity && occ ? (
                         <Link
-                          to={`/activities/${activity.id}?month=${year}-${month}`}
+                          to={`/activities/${activity.id}?date=${dateStr}`}
                           style={{
                             display: "block",
                             height: "100%",
