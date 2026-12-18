@@ -1,9 +1,14 @@
 """実装済みのルートと仕様案（planned_api.py）で共有する API の型。"""
 
-from datetime import date
+from datetime import date, timedelta, timezone
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel, field_validator
+from pydantic import (
+    AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, RootModel,
+    field_validator, model_validator,
+)
+
+JST = timezone(timedelta(hours=9), name="JST")
 
 # 年は 0001〜9999、月は 01〜12。\d は全角数字にも一致するため [0-9] を使う。
 MONTH_PATTERN = (
@@ -11,6 +16,25 @@ MONTH_PATTERN = (
     r"-(0[1-9]|1[0-2])$"
 )
 Month = Annotated[str, Field(pattern=MONTH_PATTERN)]
+
+
+def _has_previous_month(month: str) -> str:
+    if month == "0001-01":
+        raise ValueError("締切を設定できる前月がありません。")
+    return month
+
+
+# 締切が前月にあるため、前月を表せる月だけを受け付ける。
+SchedulingMonth = Annotated[Month, AfterValidator(_has_previous_month)]
+
+
+def _reject_fractional_seconds(value):
+    # 日時は秒単位で保存する。datetime はマイクロ秒より細かい桁を切り捨てるため、変換前の値で秒未満を拒否する。
+    if isinstance(value, str) and ("." in value or "," in value):
+        raise ValueError("秒未満は指定できません。")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("秒未満は指定できません。")
+    return value
 
 
 class ActivityClassroom(BaseModel):
@@ -45,12 +69,7 @@ class Occurrence(BaseModel):
     @field_validator("starts_at", "ends_at", mode="before")
     @classmethod
     def reject_fractional_seconds(cls, value):
-        # 日時は秒単位で保存する。datetime はマイクロ秒より細かい桁を切り捨てるため、変換前の値で秒未満を拒否する。
-        if isinstance(value, str) and ("." in value or "," in value):
-            raise ValueError("秒未満は指定できません。")
-        if isinstance(value, float) and not value.is_integer():
-            raise ValueError("秒未満は指定できません。")
-        return value
+        return _reject_fractional_seconds(value)
 
 
 class ActivitySummary(BaseModel):
@@ -146,6 +165,102 @@ class ApiError(BaseModel):
     error: ErrorDetail
 
 
+class OrganizerPermissions(BaseModel):
+    access_scheduling: bool
+
+
+class OrganizerIdentity(BaseModel):
+    email: str = Field(json_schema_extra={"format": "email"})
+    permissions: OrganizerPermissions
+
+
+class Organizer(OrganizerIdentity):
+    """認証済みの運営メンバー。id は D1 の organizers.id。"""
+
+    id: str
+
+
+CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
+
+
+class CycleSummary(BaseModel):
+    id: str
+    kind: Literal["activity"]
+    title: str
+    status: CycleStatus
+
+
+class CycleList(BaseModel):
+    month: Month
+    cycles: list[CycleSummary]
+
+
+class CycleSetup(BaseModel):
+    kind: Literal["activity"]
+    target_month: Month
+    time_zone: Literal["Asia/Tokyo"]
+    answer_deadline_at: AwareDatetime
+    decision_deadline_at: AwareDatetime
+    existing_cycle_id: str | None
+
+
+class CandidateTimes(BaseModel):
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+    @field_validator("starts_at", "ends_at", mode="before")
+    @classmethod
+    def reject_fractional_seconds(cls, value):
+        return _reject_fractional_seconds(value)
+
+
+class RegistrationCandidate(CandidateTimes):
+    cycle_id: str
+    candidate_id: str
+    title: str
+    available_count: int = Field(ge=0)
+    registration_status: Literal["unregistered", "registered"]
+    activity_id: str | None
+
+
+class RegistrationCandidateList(BaseModel):
+    month: Month
+    items: list[RegistrationCandidate]
+
+
+class Candidate(CandidateTimes):
+    id: str
+    location: Location | None = None
+
+
+class OpenCycle(BaseModel):
+    kind: Literal["activity"]
+    target_month: SchedulingMonth
+    candidates: list[CandidateTimes] = Field(
+        min_length=1, description="対象月の日本時間で同じ日付につき1枠。開始と終了は同日。"
+    )
+
+    @model_validator(mode="after")
+    def check_candidates(self):
+        """候補日時を日本時間の開始順に揃え、対象月の同日内で1日1枠になっているかを確認する。"""
+        try:
+            times = sorted(
+                (item.starts_at.astimezone(JST), item.ends_at.astimezone(JST)) for item in self.candidates
+            )
+        except OverflowError:
+            raise ValueError("日時が範囲外です。") from None
+        dates = {start.date() for start, _ in times}
+        if len(dates) != len(times):
+            raise ValueError("候補日時は1日1枠です。")
+        for start, end in times:
+            if start >= end or start.date() != end.date():
+                raise ValueError("開始と終了は同じ日の正しい順序で指定してください。")
+            if start.date().isoformat()[:7] != self.target_month:
+                raise ValueError("候補日時は対象月の日付で指定してください。")
+        self.candidates = [CandidateTimes(starts_at=start, ends_at=end) for start, end in times]
+        return self
+
+
 class Progress(BaseModel):
     submitted: int = Field(ge=0)
     total: int = Field(ge=0)
@@ -174,16 +289,25 @@ class SavedResponse(BaseModel):
     progress: Progress
 
 
-class OrganizerPermissions(BaseModel):
-    access_scheduling: bool
+class EligibleCandidates(BaseModel):
+    eligible_candidate_ids: list[str] = Field(min_length=1)
 
 
-class OrganizerIdentity(BaseModel):
-    email: str = Field(json_schema_extra={"format": "email"})
-    permissions: OrganizerPermissions
+class NoEligibleCandidate(BaseModel):
+    reason: Literal["no_eligible_candidate"]
 
 
-class Organizer(OrganizerIdentity):
-    """認証済みの運営メンバー。id は D1 の organizers.id。"""
+class Cycle(CycleSummary):
+    target_month: Month
+    answer_deadline_at: AwareDatetime
+    decision_deadline_at: AwareDatetime
+    candidates: list[Candidate]
+    progress: Progress
+    my_response: MyResponse | None
+    result: EligibleCandidates | NoEligibleCandidate | None = Field(
+        description="受付中・集計中は null。集計後は登録できる候補日ID、未確定の場合は理由。"
+    )
 
-    id: str
+
+class CycleEnvelope(BaseModel):
+    cycle: Cycle

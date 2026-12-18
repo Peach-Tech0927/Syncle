@@ -120,6 +120,49 @@ test("GET /api/me rejects requests without a verified Cloudflare Access assertio
   expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403"]);
 });
 
+test("scheduling routes require Cloudflare Access and document valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+
+  for (const [method, path, statuses, url] of [
+    ["get", "/api/scheduling", ["200", "401", "403", "422"], "/api/scheduling?month=2027-01"],
+    ["get", "/api/scheduling/setup", ["200", "401", "403", "422"],
+      "/api/scheduling/setup?kind=activity&target_month=2027-01"],
+    ["post", "/api/scheduling", ["201", "401", "403", "409", "422"], "/api/scheduling"],
+  ]) {
+    const label = operationLabel(method, path);
+    const operation = document.paths[path][method];
+    expect(operation["x-implementation-status"], label).toBeUndefined();
+    expect(operation.security, label).toEqual([{ CloudflareAccess: [] }]);
+    expect(Object.keys(operation.responses).sort(), label).toEqual(statuses);
+
+    const payloads = Object.entries(operation.responses);
+    if (operation.requestBody) {
+      payloads.push(["request", operation.requestBody]);
+    }
+    for (const [kind, payload] of payloads) {
+      const content = payload.content["application/json"];
+      const validate = ajv.compile({ ...content.schema, components: document.components });
+      const examples = "example" in content
+        ? [content.example]
+        : Object.values(content.examples ?? {}).map(({ value }) => value);
+      expect(examples.length, `${label} ${kind}`).toBeGreaterThan(0);
+      for (const example of examples) {
+        expect(validate(example), `${label} ${kind}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+      }
+    }
+
+    // Access を経由しないローカル Worker では、D1 を読み書きする前に 401 を返す。
+    const data = operation.requestBody?.content["application/json"].examples.activity.value;
+    const response = await request.fetch(url, { method, data });
+    expect(response.status(), label).toBe(401);
+    expect(await response.json(), label).toEqual({
+      error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+    });
+  }
+});
+
 test("POST /api/organizer/activities requires Cloudflare Access and documents valid examples", async ({ request }) => {
   const document = await (await request.get("/openapi.json")).json();
   const operation = document.paths["/api/organizer/activities"].post;
@@ -178,6 +221,64 @@ test("PUT /api/scheduling/{cycle_id}/my-response requires Cloudflare Access and 
   // Access を経由しないローカル Worker では、回答を保存する前に 401 を返す。
   const data = operation.requestBody.content["application/json"].examples.available_dates.value;
   const response = await request.put("/api/scheduling/sch_202701/my-response", { data });
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+});
+
+test("GET /api/organizer/activity-candidates requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/organizer/activity-candidates"].get;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.operationId).toBe("list_activity_registration_candidates");
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403", "422"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "month", in: "query", required: true }));
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  for (const [status, { content }] of Object.entries(operation.responses)) {
+    const { schema, example } = content["application/json"];
+    const validate = ajv.compile({ ...schema, components: document.components });
+    expect(validate(example), `${status}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+  }
+
+  // Access を経由しないローカル Worker では、月の検証より前に 401 を返す。
+  for (const url of ["/api/organizer/activity-candidates?month=2027-01", "/api/organizer/activity-candidates"]) {
+    const response = await request.get(url);
+    expect(response.status(), url).toBe(401);
+    expect(await response.json(), url).toEqual({
+      error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+    });
+  }
+});
+
+test("GET /api/scheduling/{cycle_id} requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/scheduling/{cycle_id}"].get;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403", "404"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "cycle_id", in: "path", required: true }));
+  // 固定のパスは調整回IDとして扱わず、回答受付の準備として残す。
+  expect(document.paths["/api/scheduling/setup"].get.operationId).toBe("get_scheduling_setup");
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const examples = operation.responses["200"].content["application/json"].examples;
+  expect(Object.keys(examples).sort()).toEqual(["aggregated", "collecting", "no_match"]);
+  for (const [status, payload] of Object.entries(operation.responses)) {
+    const content = payload.content["application/json"];
+    const validate = ajv.compile({ ...content.schema, components: document.components });
+    const values = "example" in content ? [content.example] : Object.values(content.examples).map(({ value }) => value);
+    for (const value of values) {
+      expect(validate(value), `${status}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+    }
+  }
+
+  // Access を経由しないローカル Worker では、D1 を参照する前に 401 を返す。
+  const response = await request.get("/api/scheduling/sch_202701");
   expect(response.status()).toBe(401);
   expect(await response.json()).toEqual({
     error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
