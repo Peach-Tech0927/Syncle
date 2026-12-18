@@ -1,11 +1,11 @@
 import { useState } from "react";
+import { mockCycle } from "../types/mocks/mockCycle";
 import {
   monthFromNow,
   formatDateTime,
   formatTime,
   answerLabel,
 } from "../utils/month";
-import { mockCycle } from "../types/mocks/mockCycle";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
@@ -20,6 +20,14 @@ export function Scheduling() {
       }
     });
     setAnswers(next);
+  }
+
+  function submitAnswers() {
+    const forSubmit: string[] = [];
+    mockCycle.candidates.forEach((c) => {
+      if (answers[c.id] === "available") forSubmit.push(c.id);
+      console.log(forSubmit);
+    });
   }
 
   return (
@@ -57,7 +65,10 @@ export function Scheduling() {
               </div>
             );
           })}
-          <button disabled={!mockCycle.candidates.every((c) => answers[c.id])}>
+          <button
+            onClick={submitAnswers}
+            disabled={!mockCycle.candidates.every((c) => answers[c.id])}
+          >
             回答を送信
           </button>
         </>
