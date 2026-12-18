@@ -4,6 +4,7 @@ import { mockCycle } from "../types/mocks/scheduling";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
+  const [mode, setMode] = useState("available");
 
   return (
     <div>
@@ -19,6 +20,9 @@ export function Scheduling() {
           <p>回答画面（仮）</p>
           <p>回答締め切り {formatDeadline(mockCycle.answer_deadline_at)}</p>
           <p>自動調整期限 {formatDeadline(mockCycle.decision_deadline_at)}</p>
+          <button onClick={() => setMode("available")}>参加可</button>
+          <button onClick={() => setMode("unavailable")}>参加不可</button>
+          <p>{mode}</p>
         </>
       ) : (
         <p>受付準備（仮）</p>
