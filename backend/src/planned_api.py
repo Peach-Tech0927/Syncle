@@ -2,103 +2,23 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
-from errors import FORBIDDEN_BODY, NOT_FOUND_BODY, UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY
+from errors import (
+    ANSWERS_CLOSED_BODY, FORBIDDEN_BODY, IDEMPOTENCY_CONFLICT_BODY, NOT_FOUND_BODY,
+    UNAUTHORIZED_BODY, VALIDATION_ERROR_BODY,
+)
 from schemas import (
     MONTH_PATTERN,
     ActivityDetail,
     ApiError,
-    Location,
+    CandidateTimes,
+    CycleEnvelope,
     Month,
+    ResponseSelection,
+    SavedResponse,
 )
-
-CycleStatus = Literal["collecting", "processing", "aggregated", "no_match"]
-
-
-class CycleSummary(BaseModel):
-    id: str
-    kind: Literal["activity"]
-    title: str
-    status: CycleStatus
-
-
-class CycleList(BaseModel):
-    month: Month
-    cycles: list[CycleSummary]
-
-
-class CycleSetup(BaseModel):
-    kind: Literal["activity"]
-    target_month: Month
-    time_zone: Literal["Asia/Tokyo"]
-    answer_deadline_at: AwareDatetime
-    decision_deadline_at: AwareDatetime
-    existing_cycle_id: str | None
-
-
-class CandidateTimes(BaseModel):
-    starts_at: AwareDatetime
-    ends_at: AwareDatetime
-
-
-class Candidate(CandidateTimes):
-    id: str
-    location: Location | None = None
-
-
-class OpenCycle(BaseModel):
-    kind: Literal["activity"]
-    target_month: Month
-    candidates: list[CandidateTimes] = Field(
-        min_length=1, description="対象月の日本時間で同じ日付につき1枠。開始と終了は同日。"
-    )
-
-
-class Progress(BaseModel):
-    submitted: int = Field(ge=0)
-    total: int = Field(ge=0)
-
-
-class ResponseSelection(BaseModel):
-    available_candidate_ids: list[str] = Field(
-        description="参加可能な候補日のID。空配列は全候補日で参加不可という回答。",
-        json_schema_extra={"uniqueItems": True},
-    )
-
-
-class MyResponse(ResponseSelection):
-    submitted_at: AwareDatetime
-
-
-class SavedResponse(BaseModel):
-    my_response: MyResponse
-    progress: Progress
-
-
-class EligibleCandidates(BaseModel):
-    eligible_candidate_ids: list[str] = Field(min_length=1)
-
-
-class NoEligibleCandidate(BaseModel):
-    reason: Literal["no_eligible_candidate"]
-
-
-class Cycle(CycleSummary):
-    target_month: Month
-    answer_deadline_at: AwareDatetime
-    decision_deadline_at: AwareDatetime
-    candidates: list[Candidate]
-    progress: Progress
-    my_response: MyResponse | None
-    result: EligibleCandidates | NoEligibleCandidate | None = Field(
-        description="受付中・集計中は null。集計後は登録できる候補日ID、未確定の場合は理由。"
-    )
-
-
-class CycleEnvelope(BaseModel):
-    cycle: Cycle
 
 
 class RegistrationCandidate(CandidateTimes):
@@ -193,14 +113,6 @@ ACTIVITY_DETAIL = {
     "google_calendar": {"status": "pending", "event_url": None},
 }
 CYCLE_SUMMARY = {"id": CYCLE_ID, "kind": "activity", "title": CYCLE_TITLE, "status": "collecting"}
-SETUP = {
-    "kind": "activity",
-    "target_month": MONTH,
-    "time_zone": "Asia/Tokyo",
-    "answer_deadline_at": ANSWER_DEADLINE,
-    "decision_deadline_at": DECISION_DEADLINE,
-    "existing_cycle_id": None,
-}
 OPEN_CYCLE = {
     **CYCLE_SUMMARY,
     "target_month": MONTH,
@@ -254,8 +166,7 @@ VALIDATION_ERROR = response(
     ApiError,
     VALIDATION_ERROR_BODY,
 )
-IDEMPOTENCY_CONFLICT = error("idempotency_key_reused", "同じキーで異なる内容は登録できません。")
-ANSWERS_CLOSED = error("answers_closed", "回答受付は終了しました。")
+IDEMPOTENCY_CONFLICT = IDEMPOTENCY_CONFLICT_BODY
 
 
 def parameter(name, location, schema, description, *, required=True, example=None):
@@ -314,61 +225,6 @@ SCHEDULING = "日程調整（仕様案）"
 REGISTRATION = "日程登録（仕様案）"
 
 PLANNED_PATHS = {
-    "/api/scheduling": {
-        "get": operation(
-            SCHEDULING, "月間の調整回一覧", "対象月の調整回を取得する。",
-            "list_scheduling_cycles",
-            {"200": response("調整回一覧。該当する調整回がない場合は cycles が空。",
-                             CycleList, {"month": MONTH, "cycles": [CYCLE_SUMMARY]}),
-             "422": VALIDATION_ERROR},
-            organizer=True, parameters=(month_parameter(),),
-        ),
-        "post": operation(
-            SCHEDULING, "対面活動の回答受付を開始",
-            "確認画面で受付開始を確定すると、対象月・候補日時・回答対象者を一括登録する。"
-            "タイトルと両方の締切はサーバーが設定し、受付中の候補日時は固定する。",
-            "open_scheduling_cycle",
-            {
-                "201": response("回答受付を開始した調整回。", CycleEnvelope, {"cycle": OPEN_CYCLE}),
-                "409": response(
-                    "同じ対象月で登録済み、締切済み、または再送キーが競合している。",
-                    ApiError,
-                    examples={
-                        "already_exists": error("cycle_already_exists", "同じ月の調整回が登録済みです。"),
-                        "deadline_passed": ANSWERS_CLOSED,
-                        "idempotency_key_reused": IDEMPOTENCY_CONFLICT,
-                    },
-                ),
-                "422": VALIDATION_ERROR,
-            },
-            organizer=True, parameters=(IDEMPOTENCY_KEY,),
-            request_body=json_content(
-                OpenCycle,
-                {
-                    "kind": "activity",
-                    "target_month": MONTH,
-                    "candidates": [
-                        {"starts_at": candidate["starts_at"], "ends_at": candidate["ends_at"]}
-                        for candidate in CANDIDATES
-                    ],
-                },
-            ),
-        ),
-    },
-    "/api/scheduling/setup": {
-        "get": operation(
-            SCHEDULING, "回答受付の準備",
-            "月次の対面活動の回答締切は対象月の前月19日23:59まで、自動調整期限は前月20日中とする案。",
-            "get_scheduling_setup",
-            {"200": response("締切と既存の調整回ID。", CycleSetup, SETUP), "422": VALIDATION_ERROR},
-            organizer=True,
-            parameters=(
-                parameter("kind", "query", {"type": "string", "enum": ["activity"]},
-                          "調整対象の種類。", example="activity"),
-                month_parameter("target_month"),
-            ),
-        ),
-    },
     "/api/scheduling/{cycle_id}": {
         "get": operation(
             SCHEDULING, "調整回の詳細",
@@ -407,7 +263,7 @@ PLANNED_PATHS = {
                 "200": response("保存後の回答と回答人数。", SavedResponse,
                                 {"my_response": MY_RESPONSE, "progress": {"submitted": 4, "total": 5}}),
                 "404": NOT_FOUND,
-                "409": response("回答受付が終了している。", ApiError, ANSWERS_CLOSED),
+                "409": response("回答受付が終了している。", ApiError, ANSWERS_CLOSED_BODY),
                 "422": VALIDATION_ERROR,
             },
             organizer=True, parameters=(id_parameter("cycle_id", CYCLE_ID),),
@@ -442,8 +298,8 @@ PLANNED_PATHS = {
 }
 
 API_MODELS = (
-    ActivityDetail, CycleList, CycleSetup, OpenCycle,
-    CycleEnvelope, ResponseSelection, SavedResponse, RegistrationCandidateList, ApiError,
+    ActivityDetail, CycleEnvelope, ResponseSelection, SavedResponse,
+    RegistrationCandidateList, ApiError,
 )
 
 
