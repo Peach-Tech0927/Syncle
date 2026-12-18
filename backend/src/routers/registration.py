@@ -1,15 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
 from auth import Organizer, require_scheduling_organizer
 from planned_api import (
-    ACTIVITY_DETAIL, ACTIVITY_REGISTRATION, EVENT_DETAIL, EVENT_REGISTRATION,
-    FORBIDDEN, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY, NOT_FOUND, UNAUTHORIZED,
+    ACTIVITY_CANDIDATES, ACTIVITY_DETAIL, ACTIVITY_REGISTRATION, EVENT_DETAIL, EVENT_REGISTRATION,
+    FORBIDDEN, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY, MONTH, NOT_FOUND, UNAUTHORIZED,
     VALIDATION_ERROR, error, response,
 )
-from schemas import ActivityDetail, ApiError, RegisterActivity
+from schemas import MONTH_PATTERN, ActivityDetail, ApiError, RegisterActivity, RegistrationCandidateList
+from services.activity_candidates import list_activity_candidates
 from services.registration import OPERATION, RegistrationError, register_activity
 
 
@@ -20,6 +21,7 @@ async def handle_registration_error(_request: Request, exc: RegistrationError) -
 
 router = APIRouter()
 PATH = "/api/organizer/activities"
+CANDIDATES_PATH = "/api/organizer/activity-candidates"
 
 
 def add_registration_examples(schema: dict) -> None:
@@ -31,6 +33,8 @@ def add_registration_examples(schema: dict) -> None:
             **EVENT_DETAIL, "google_calendar": {"status": "pending", "event_url": None},
         }},
     }
+    candidates = schema["paths"][CANDIDATES_PATH]["get"]["responses"]["200"]
+    candidates["content"]["application/json"]["example"] = ACTIVITY_CANDIDATES
 
 
 @router.post(
@@ -75,3 +79,30 @@ async def publish_activity(
     return await register_activity(
         request.scope["env"].DB, organizer.id, body, request.headers.get("Idempotency-Key")
     )
+
+
+@router.get(
+    CANDIDATES_PATH,
+    tags=["日程登録"],
+    summary="掲載できる対面活動候補を取得",
+    description=(
+        "日程調整の集計後に登録対象となった日時を月単位で返す。候補日ごとに掲載状況を管理する。"
+        "集計済みでない月や候補日がない月は items が空。"
+    ),
+    operation_id="list_activity_registration_candidates",
+    response_description="集計後の候補日時。未掲載の場合は activity_id が null。",
+    openapi_extra={"security": [{"CloudflareAccess": []}]},
+    responses={
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        422: VALIDATION_ERROR,
+    },
+)
+async def get_activity_candidates(
+    request: Request,
+    month: Annotated[str, Query(
+        pattern=MONTH_PATTERN, description="日本時間の対象月（YYYY-MM）。", examples=[MONTH],
+    )],
+    _organizer: Organizer = Depends(require_scheduling_organizer),
+) -> RegistrationCandidateList:
+    return await list_activity_candidates(request.scope["env"].DB, month)
