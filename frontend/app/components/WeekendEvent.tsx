@@ -25,7 +25,7 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
     <>
       <p style={{ fontWeight: "bold" }}>イベント</p>
       {weekendActivities.map((a) => {
-        const dates = weekendOccurrences
+        const dates = activityOccurrences
           .filter((o) => o.activity_id === a.id)
           .sort((x, y) => x.local_date.localeCompare(y.local_date));
         return (
