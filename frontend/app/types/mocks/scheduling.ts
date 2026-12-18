@@ -1,4 +1,4 @@
-import type { Cycle } from "../types/type";
+import type { Cycle } from "../type";
 
 export const mockCycle: Cycle = {
   id: "sch_202701",
