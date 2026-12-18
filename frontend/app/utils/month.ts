@@ -7,14 +7,23 @@ export function monthFromNow(n: number): string {
   return `${y}-${m}`;
 }
 
-// 日本時間で締め切りを示す
-export function formatDeadline(iso: string): string {
+// 日本時間を示す
+export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
     year: "numeric",
     month: "long",
     day: "numeric",
     weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
+// 日本時間の時刻だけを示す
+export function formatTime(iso: string): string {
+  return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(iso));

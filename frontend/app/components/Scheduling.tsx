@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { monthFromNow, formatDeadline } from "../utils/month";
+import { monthFromNow, formatDateTime, formatTime } from "../utils/month";
 import { mockCycle } from "../types/mocks/mockCycle";
 
 export function Scheduling() {
@@ -23,8 +23,8 @@ export function Scheduling() {
             {mockCycle.progress.submitted}/{mockCycle.progress.total}
             人が回答済み
           </p>
-          <p>回答締め切り {formatDeadline(mockCycle.answer_deadline_at)}</p>
-          <p>自動調整期限 {formatDeadline(mockCycle.decision_deadline_at)}</p>
+          <p>回答締め切り {formatDateTime(mockCycle.answer_deadline_at)}</p>
+          <p>自動調整期限 {formatDateTime(mockCycle.decision_deadline_at)}</p>
           <button onClick={() => setMode("available")}>参加可</button>
           <button onClick={() => setMode("unavailable")}>参加不可</button>
           <p>{mode}</p>
@@ -35,7 +35,7 @@ export function Scheduling() {
                 <button
                   onClick={() => setAnswers({ ...answers, [c.id]: mode })}
                 >
-                  {c.starts_at}
+                  {formatDateTime(c.starts_at)}~{formatTime(c.ends_at)}
                 </button>
                 <p>{answers[c.id] ?? "未回答"}</p>
               </div>
