@@ -11,6 +11,10 @@ export const activities = [
     status: "published",
     location_json: { building: "9号館", room: "405号室" },
     notice: "会場や持ち物は運営からのお知らせを確認してください。",
+    links: [
+      { label: "ダミー1", url: "https://example.com/1" },
+      { label: "ダミー2", url: "https://example.com/2" },
+    ],
   },
   {
     id: "act-2",
@@ -19,6 +23,7 @@ export const activities = [
     status: "published",
     location_json: null,
     notice: null,
+    links: [],
   },
 ];
 

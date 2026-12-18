@@ -86,6 +86,20 @@ export default function ActivityDetail() {
           <p>{activity.notice}</p>
         </>
       )}
+      {activity.links.length > 0 && (
+        <>
+          <p style={{ fontWeight: "bold" }}>関連リンク</p>
+          <ul>
+            {activity.links.map((l) => (
+              <li key={l.url}>
+                <a href={l.url} target="_blank" rel="noopener noreferrer">
+                  {l.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
