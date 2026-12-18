@@ -1,5 +1,5 @@
 import { activityOccurrences, activities } from "../mock";
-import { makeDate, makeDay } from "../utils/date";
+import { makeDate } from "../utils/date";
 import { Link } from "react-router";
 
 export function WeekendEvent({ year, month }: { year: number; month: number }) {
@@ -28,17 +28,19 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
     <>
       <p style={{ fontWeight: "bold" }}>イベント</p>
       {weekendActivities.map((a) => {
-        const dates = weekendOccurrences.filter((o) => o.activity_id === a.id);
+        const dates = weekendOccurrences
+          .filter((o) => o.activity_id === a.id)
+          .sort((x, y) => x.local_date.localeCompare(y.local_date));
         return (
           <div
+            key={a.id}
             style={{
-              backgroundColor: " #FFEBF3",
+              backgroundColor: "#FFEBF3",
               border: "1px solid #A1A1AA",
               borderRadius: "10px",
             }}
           >
             <Link
-              key={a.id}
               to={`/activities/${a.id}?date=${dates[0].local_date}`}
               style={{
                 display: "block",
@@ -49,12 +51,9 @@ export function WeekendEvent({ year, month }: { year: number; month: number }) {
             >
               <div style={{ paddingLeft: "15px" }}>
                 <p style={{ fontWeight: "bold" }}>{a.title}</p>
-                <p style={{ color: "#686873" }}>
-                  {makeDate(dates[0].local_date)}
-                </p>
-                <p style={{ color: "#686873" }}>
-                  ～{makeDay(dates[dates.length - 1].local_date)}
-                </p>
+                {dates.map((o) => (
+                  <p key={o.id}>{makeDate(o.local_date)}</p>
+                ))}
               </div>
             </Link>
           </div>
