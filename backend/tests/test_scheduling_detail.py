@@ -22,6 +22,7 @@ OTHER_CYCLE = "sch_202702"
 NOT_FOUND = {"error": {"code": "not_found", "message": "指定されたデータが見つかりません。"}}
 UNAUTHORIZED = {"error": {"code": "unauthenticated", "message": "運営ページでログインしてください。"}}
 FORBIDDEN = {"error": {"code": "forbidden", "message": "この操作を行う権限がありません。"}}
+VALIDATION_ERROR = {"error": {"code": "validation_error", "message": "入力内容を確認してください。"}}
 CLASSROOM = {"type": "classroom", "venue": "9", "room": "405"}
 
 
@@ -202,9 +203,9 @@ class SchedulingDetailTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.get(), (403, FORBIDDEN))
 
     async def test_setup_path_is_not_a_cycle(self):
-        # GET /api/scheduling/setup は仕様案のまま。調整回の詳細として認証を求めない。
-        self.assertEqual(await self.get("setup", authenticated=False), (404, {"detail": "Not Found"}))
-        self.assertEqual(await self.get("setup"), (404, {"detail": "Not Found"}))
+        # GET /api/scheduling/setup は回答受付の準備に届き、調整回の詳細として探さない。
+        self.assertEqual(await self.get("setup", authenticated=False), (401, UNAUTHORIZED))
+        self.assertEqual(await self.get("setup"), (422, VALIDATION_ERROR))
 
     def test_openapi(self):
         document = app.openapi()
@@ -228,6 +229,6 @@ class SchedulingDetailTests(unittest.IsolatedAsyncioTestCase):
         for code in ("401", "403", "404"):
             error = op["responses"][code]["content"]["application/json"]
             self.assertEqual(error["schema"]["$ref"], "#/components/schemas/ApiError")
-        # 固定のパスは仕様案のまま残る。
-        self.assertEqual(document["paths"]["/api/scheduling/setup"]["get"]["x-implementation-status"],
-                         "planned")
+        # 固定のパスは調整回の詳細とは別の操作として残る。
+        self.assertEqual(document["paths"]["/api/scheduling/setup"]["get"]["operationId"],
+                         "get_scheduling_setup")
