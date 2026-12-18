@@ -4,12 +4,9 @@ import { Link } from "react-router";
 
 export function WeekendEvent({ year, month }: { year: number; month: number }) {
   const weekendOccurrences = activityOccurrences.filter((o) => {
-    const d = new Date(o.local_date);
-    return (
-      d.getFullYear() === year &&
-      d.getMonth() + 1 === month &&
-      [0, 6].includes(d.getDay())
-    );
+    const [y, m, day] = o.local_date.split("-").map((p) => Number(p));
+    const d = new Date(y, m - 1, day);
+    return y === year && m === month && [0, 6].includes(d.getDay());
   });
   const weekendActivities = activities.filter((a) =>
     weekendOccurrences.some((o) => a.id === o.activity_id),
