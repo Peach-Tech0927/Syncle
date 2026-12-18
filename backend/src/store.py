@@ -4,7 +4,7 @@ import datetime as dt
 import json
 from typing import Any
 
-JST = dt.timezone(dt.timedelta(hours=9), name="JST")
+from schemas import JST
 
 # activities には掲載済みの予定だけが保存される。local_date は日本時間の YYYY-MM-DD。
 MONTH_ACTIVITIES_SQL = """
