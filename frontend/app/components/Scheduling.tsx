@@ -10,7 +10,20 @@ import {
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
   const [mode, setMode] = useState("available");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+
+  const [answers, setAnswers] = useState<Record<string, string>>(() => {
+    const first: Record<string, string> = {};
+    const saved = mockCycle.my_response;
+    if (saved === null) return first;
+    mockCycle.candidates.forEach((c) => {
+      if (saved.available_candidate_ids.includes(c.id)) {
+        first[c.id] = "available";
+      } else {
+        first[c.id] = "unavailable";
+      }
+    });
+    return first;
+  });
 
   function markRestUnavailable() {
     const next = { ...answers };
@@ -26,8 +39,13 @@ export function Scheduling() {
     const forSubmit: string[] = [];
     mockCycle.candidates.forEach((c) => {
       if (answers[c.id] === "available") forSubmit.push(c.id);
-      console.log(forSubmit);
     });
+    console.log(forSubmit);
+    fetch(`/api/scheduling/${mockCycle.id}/my-response`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ available_candidate_ids: forSubmit }),
+    }).then((res) => console.log(res.status));
   }
 
   return (
