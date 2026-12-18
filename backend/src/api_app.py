@@ -7,7 +7,7 @@ import events_get
 from errors import (
     AccessError, ConflictError, handle_access_error, handle_conflict_error, handle_validation_error,
 )
-from routers import me, registration, scheduling
+from routers import me, registration, scheduling, scheduling_detail
 
 app = FastAPI(
     title="対面活動自動化 bot",
@@ -18,7 +18,9 @@ app.add_exception_handler(AccessError, handle_access_error)
 app.add_exception_handler(ConflictError, handle_conflict_error)
 app.include_router(events_get.router)
 app.include_router(me.router)
+# 固定のパス（/api/scheduling/setup）を、調整回IDを受け取る詳細より先に登録する。
 app.include_router(scheduling.router)
+app.include_router(scheduling_detail.router)
 app.add_exception_handler(registration.RegistrationError, registration.handle_registration_error)
 app.include_router(registration.router)
 
@@ -66,6 +68,7 @@ def openapi_with_planned_api() -> dict:
         add_planned_api(schema, registered_http_operations(app))
         registration.add_registration_examples(schema)
         scheduling.add_scheduling_examples(schema)
+        scheduling_detail.add_cycle_examples(schema)
         app.openapi_schema = schema
     return app.openapi_schema
 

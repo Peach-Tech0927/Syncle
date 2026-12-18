@@ -195,6 +195,37 @@ test("POST /api/organizer/activities requires Cloudflare Access and documents va
   });
 });
 
+test("GET /api/scheduling/{cycle_id} requires Cloudflare Access and documents valid examples", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/scheduling/{cycle_id}"].get;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["200", "401", "403", "404"]);
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "cycle_id", in: "path", required: true }));
+  // 固定のパスは調整回IDとして扱わず、回答受付の準備として残す。
+  expect(document.paths["/api/scheduling/setup"].get.operationId).toBe("get_scheduling_setup");
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const examples = operation.responses["200"].content["application/json"].examples;
+  expect(Object.keys(examples).sort()).toEqual(["aggregated", "collecting", "no_match"]);
+  for (const [status, payload] of Object.entries(operation.responses)) {
+    const content = payload.content["application/json"];
+    const validate = ajv.compile({ ...content.schema, components: document.components });
+    const values = "example" in content ? [content.example] : Object.values(content.examples).map(({ value }) => value);
+    for (const value of values) {
+      expect(validate(value), `${status}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+    }
+  }
+
+  // Access を経由しないローカル Worker では、D1 を参照する前に 401 を返す。
+  const response = await request.get("/api/scheduling/sch_202701");
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+});
+
 test("GET /api/activities/{activity_id} returns the detail saved in D1", async ({ request }) => {
   const response = await request.get("/api/activities/evt_multi_day");
   expect(response.status()).toBe(200);
