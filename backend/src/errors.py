@@ -26,6 +26,19 @@ class AccessError(Exception):
         self.status = status
 
 
+class ApiFailure(Exception):
+    """ApiError の本文で返す業務上の失敗。"""
+
+    def __init__(self, status: int, body: dict):
+        self.status = status
+        self.body = body
+
+
+async def handle_api_failure(_request: Request, failure: ApiFailure) -> JSONResponse:
+    """業務上の失敗を ApiError の形式で返す。"""
+    return JSONResponse(failure.body, status_code=failure.status)
+
+
 class ConflictError(Exception):
     """登録済みのデータや受付状況との競合（409）。"""
 

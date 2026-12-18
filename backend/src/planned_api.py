@@ -11,8 +11,6 @@ from schemas import (
     ActivityDetail,
     ApiError,
     CycleEnvelope,
-    ResponseSelection,
-    SavedResponse,
 )
 
 
@@ -153,6 +151,7 @@ VALIDATION_ERROR = response(
     VALIDATION_ERROR_BODY,
 )
 IDEMPOTENCY_CONFLICT = IDEMPOTENCY_CONFLICT_BODY
+ANSWERS_CLOSED = ANSWERS_CLOSED_BODY
 
 
 def parameter(name, location, schema, description, *, required=True, example=None):
@@ -207,35 +206,11 @@ def operation(
     return spec
 
 
-SCHEDULING = "日程調整（仕様案）"
-
-PLANNED_PATHS = {
-    "/api/scheduling/{cycle_id}/my-response": {
-        "put": operation(
-            SCHEDULING, "本人の参加可能日を保存",
-            "選んだ日を参加可、残りを参加不可として回答を保存する。"
-            "本人の識別には Worker が検証した Cloudflare Access の認証情報を使う。",
-            "save_scheduling_response",
-            {
-                "200": response("保存後の回答と回答人数。", SavedResponse,
-                                {"my_response": MY_RESPONSE, "progress": {"submitted": 4, "total": 5}}),
-                "404": NOT_FOUND,
-                "409": response("回答受付が終了している。", ApiError, ANSWERS_CLOSED_BODY),
-                "422": VALIDATION_ERROR,
-            },
-            organizer=True, parameters=(id_parameter("cycle_id", CYCLE_ID),),
-            request_body=json_content(
-                ResponseSelection, examples={
-                    "available_dates": {"available_candidate_ids": ["cand_23", "cand_24"]},
-                    "no_available_dates": {"available_candidate_ids": []},
-                },
-            ),
-        ),
-    },
-}
+# 公開前の操作。すべて実装済みのため、現在は空。
+PLANNED_PATHS = {}
 
 API_MODELS = (
-    ActivityDetail, CycleEnvelope, ResponseSelection, SavedResponse, ApiError,
+    ActivityDetail, CycleEnvelope, ApiError,
 )
 
 
