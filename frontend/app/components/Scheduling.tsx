@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { monthFromNow, formatDateTime, formatTime } from "../utils/month";
+import {
+  monthFromNow,
+  formatDateTime,
+  formatTime,
+  answerLabel,
+} from "../utils/month";
 import { mockCycle } from "../types/mocks/mockCycle";
 
 export function Scheduling() {
@@ -37,7 +42,7 @@ export function Scheduling() {
                 >
                   {formatDateTime(c.starts_at)}~{formatTime(c.ends_at)}
                 </button>
-                <p>{answers[c.id] ?? "未回答"}</p>
+                <p>{answerLabel(answers[c.id])}</p>
               </div>
             );
           })}

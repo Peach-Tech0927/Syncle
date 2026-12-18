@@ -28,3 +28,14 @@ export function formatTime(iso: string): string {
     minute: "2-digit",
   }).format(new Date(iso));
 }
+
+// availableとかを表示用に変換
+export function answerLabel(answer: string | undefined): string {
+  if (answer === "available") {
+    return "参加可";
+  } else if (answer === "unavailable") {
+    return "参加不可";
+  } else {
+    return "未回答";
+  }
+}
