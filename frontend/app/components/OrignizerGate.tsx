@@ -6,16 +6,20 @@ export function OrganizerGate({ children }: { children: ReactNode }) {
   const location = useLocation();
 
   useEffect(() => {
-    fetch("/api/me").then((res) => {
-      if (res.status === 401) setAuthState("login");
-      else if (res.status === 403) setAuthState("forbidden");
-      else if (res.status === 200) {
-        res.json().then((data) => {
-          if (data.permissions.access_scheduling) setAuthState("ok");
-          else setAuthState("forbidden");
-        });
-      } else setAuthState("error");
-    });
+    fetch("/api/me")
+      .then((res) => {
+        if (res.status === 401) setAuthState("login");
+        else if (res.status === 403) setAuthState("forbidden");
+        else if (res.status === 200) {
+          res.json().then((data) => {
+            if (data.permissions.access_scheduling) setAuthState("ok");
+            else setAuthState("forbidden");
+          });
+        } else setAuthState("error");
+      })
+      .catch(() => {
+        setAuthState("error");
+      });
   }, []);
 
   if (authState === "loading") return <p>確認中…</p>;
