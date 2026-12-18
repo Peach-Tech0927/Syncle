@@ -6,7 +6,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from discord_client import Posted, Rejected, Retryable, classify, message_body
+from discord_client import (
+    DiscordClient,
+    NotFound, Posted, Rejected, Retryable, classify, match_page, message_body, snowflake,
+)
 from scheduled import run_scheduled
 from services.discord_notifications import (
     LEASE, MAX_ATTEMPTS, discord_nonce, dispatch_due_notifications, enqueue_notification,
@@ -51,24 +54,53 @@ class Database:
 
 
 class FakeDiscord:
-    """nonce が同じ再送には既存のメッセージを返す、Discord の enforce_nonce を模したもの。"""
+    """Discord を模したもの。enforce_nonce による重複防止は NONCE_WINDOW の間だけ効く。"""
 
-    def __init__(self, results=()):
+    NONCE_WINDOW = timedelta(minutes=5)
+
+    def __init__(self, clock, results=(), lookups=()):
+        self.clock = clock
         self.results = list(results)
+        self.lookups = list(lookups)
         self.calls = []
-        self.messages = {}
+        self.finds = []
+        self.messages = []  # (id, nonce, created_at, payload)
 
-    async def __call__(self, channel_id, payload, nonce):
+    def accept(self, payload, nonce):
+        now = self.clock()
+        for message_id, other, created, _ in self.messages:
+            if other == nonce and now - created < self.NONCE_WINDOW:
+                return message_id
+        message_id = str(1000 + len(self.messages))
+        self.messages.append((message_id, nonce, now, payload))
+        return message_id
+
+    async def post_message(self, channel_id, payload, nonce):
         self.calls.append((channel_id, payload, nonce))
         await asyncio.sleep(0)
-        if self.results:
-            result = self.results.pop(0)
-            if isinstance(result, Exception):
-                raise result
-            if result != "post":
-                return result
-        message_id = self.messages.setdefault(nonce, str(1000 + len(self.messages)))
-        return Posted(message_id)
+        result = self.results.pop(0) if self.results else "post"
+        if isinstance(result, Exception):
+            raise result
+        if result == "post":
+            return Posted(self.accept(payload, nonce))
+        if result == "accepted_then_timeout":
+            # Discord は投稿を受理したが、応答を受け取る前にタイムアウトした。
+            self.accept(payload, nonce)
+            return Retryable("Discord API がタイムアウトしました", uncertain=True)
+        return result
+
+    async def find_message(self, channel_id, payload, since):
+        self.finds.append(since)
+        if self.lookups:
+            return self.lookups.pop(0)
+        for message_id, _, created, posted in self.messages:
+            if created >= since and posted == payload:
+                return Posted(message_id)
+        return NotFound()
+
+    @property
+    def posted(self):
+        return [message_id for message_id, *_ in self.messages]
 
 
 class Clock:
@@ -87,6 +119,7 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
         self.db = Database()
         self.addCleanup(self.db.connection.close)
         self.clock = Clock()
+        self.env = SimpleNamespace(DB=self.db, DISCORD_CHANNEL_ID="123456789")
 
     def row(self, notification_id="activity:act_1:published"):
         row = self.db.connection.execute(
@@ -94,13 +127,20 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
         ).fetchone()
         return dict(row)
 
-    async def enqueue(self, notification_id="activity:act_1:published", send_at=START):
+    async def enqueue(self, notification_id="activity:act_1:published", send_at=START, **kwargs):
         return await enqueue_notification(
-            self.db, notification_id, "123456789", {"content": "1月の活動が決まりました"}, send_at,
+            self.env, notification_id, {"content": "1月の活動が決まりました"}, send_at, **kwargs,
         )
+
+    def discord(self, results=(), lookups=()):
+        return FakeDiscord(self.clock, results, lookups)
 
     def dispatch(self, discord):
         return dispatch_due_notifications(self.db, discord, self.clock)
+
+    def due_in_minutes(self, notification_id="activity:act_1:published"):
+        due = datetime.fromisoformat(self.row(notification_id)["next_attempt_at"])
+        return int((due - self.clock()).total_seconds() // 60)
 
     async def test_enqueue_saves_pending_notification_once(self):
         self.assertTrue(await self.enqueue())
@@ -108,19 +148,32 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
 
         row = self.row()
         self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["channel_id"], "123456789")
         self.assertEqual(row["send_at"], "2027-01-10T00:00:00Z")
         self.assertEqual(row["next_attempt_at"], "2027-01-10T00:00:00Z")
         self.assertEqual(json.loads(row["payload_json"]), {"content": "1月の活動が決まりました"})
 
+    async def test_enqueue_uses_configured_channel_unless_given(self):
+        await self.enqueue("default")
+        await self.enqueue("other", channel_id="555")
+        self.env.DISCORD_CHANNEL_ID = "777"
+        discord = self.discord()
+
+        await self.dispatch(discord)
+
+        self.assertEqual(sorted(call[0] for call in discord.calls), ["123456789", "555"])
+
     async def test_enqueue_requires_identifier_channel_and_payload(self):
         with self.assertRaises(ValueError):
-            await enqueue_notification(self.db, "", "123", {"content": "x"}, START)
+            await enqueue_notification(self.env, "", {"content": "x"}, START)
         with self.assertRaises(ValueError):
-            await enqueue_notification(self.db, "id", "", {"content": "x"}, START)
+            await enqueue_notification(self.env, "id", {}, START)
+        with self.assertRaises(ValueError):
+            await enqueue_notification(SimpleNamespace(DB=self.db), "id", {"content": "x"}, START)
 
     async def test_posts_only_after_send_time_and_saves_message_id(self):
         await self.enqueue(send_at=START + timedelta(minutes=5))
-        discord = FakeDiscord()
+        discord = self.discord()
 
         self.assertEqual(await self.dispatch(discord), {"sent": 0, "retrying": 0, "failed": 0})
         self.assertEqual(discord.calls, [])
@@ -130,6 +183,7 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(discord.calls, [
             ("123456789", {"content": "1月の活動が決まりました"}, discord_nonce("activity:act_1:published")),
         ])
+        self.assertEqual(discord.finds, [])  # 結果が確定している送信では照合しない
         row = self.row()
         self.assertEqual(row["status"], "sent")
         self.assertEqual(row["discord_message_id"], "1000")
@@ -144,74 +198,122 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
     async def test_overlapping_cron_runs_post_each_notification_once(self):
         for index in range(5):
             await self.enqueue(f"scheduling:{index}")
-        discord = FakeDiscord()
+        discord = self.discord()
 
         results = await asyncio.gather(*(self.dispatch(discord) for _ in range(3)))
 
         self.assertEqual(sum(result["sent"] for result in results), 5)
         self.assertEqual(len(discord.calls), 5)
-        self.assertEqual(len({nonce for _, _, nonce in discord.calls}), 5)
+        self.assertEqual(len(discord.posted), 5)
 
-    async def test_timeout_is_retried_with_same_nonce_without_duplicate_post(self):
+    async def test_timeout_within_nonce_window_is_not_posted_twice(self):
         await self.enqueue()
-        # 1回目は Discord 側で投稿されたが、応答を受け取る前にタイムアウトした。
-        discord = FakeDiscord()
-        discord.messages[discord_nonce("activity:act_1:published")] = "999"
-        discord.results = [Retryable("Discord API がタイムアウトしました")]
+        discord = self.discord(["accepted_then_timeout"])
 
         self.assertEqual(await self.dispatch(discord), {"sent": 0, "retrying": 1, "failed": 0})
         row = self.row()
         self.assertEqual(row["status"], "pending")
-        self.assertEqual(row["next_attempt_at"], "2027-01-10T00:01:00Z")
-        self.assertEqual(row["last_error"], "Discord API がタイムアウトしました")
+        self.assertEqual(row["uncertain_since"], "2027-01-10T00:00:00Z")
+        self.assertEqual(self.due_in_minutes(), 1)
 
         await self.dispatch(discord)
         self.assertEqual(len(discord.calls), 1)  # 再試行時刻の前は送らない
 
         self.clock.advance(minutes=1)
         self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 0, "failed": 0})
-        self.assertEqual(discord.calls[0][2], discord.calls[1][2])
-        self.assertEqual(self.row()["discord_message_id"], "999")
-        self.assertEqual(self.row()["attempt_count"], 2)
+        self.assertEqual(discord.posted, ["1000"])
+        self.assertEqual(self.row()["discord_message_id"], "1000")
+        self.assertEqual(len(discord.calls), 1)  # 照合で見つかったので投稿しない
 
-    async def test_interrupted_send_is_reclaimed_after_lease_expires(self):
+    async def test_timeout_after_nonce_window_is_not_posted_twice(self):
+        await self.enqueue()
+        discord = self.discord(["accepted_then_timeout"])
+        await self.dispatch(discord)
+
+        # 次の Cron が nonce の有効期間（5分）を過ぎてから動いた。
+        self.clock.advance(minutes=6)
+        self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 0, "failed": 0})
+
+        self.assertEqual(discord.posted, ["1000"])
+        self.assertEqual(len(discord.calls), 1)
+        self.assertEqual(discord.finds, [START - timedelta(minutes=1)])
+        self.assertEqual(self.row()["discord_message_id"], "1000")
+
+    async def test_unposted_timeout_is_posted_again_after_lookup(self):
+        await self.enqueue()
+        discord = self.discord([Retryable("タイムアウト", uncertain=True)])
+        await self.dispatch(discord)
+
+        self.clock.advance(minutes=6)
+        await self.dispatch(discord)
+
+        self.assertEqual(len(discord.finds), 1)
+        self.assertEqual(len(discord.calls), 2)
+        self.assertEqual(discord.calls[0][2], discord.calls[1][2])
+        self.assertEqual(discord.posted, ["1000"])
+        self.assertEqual(self.row()["status"], "sent")
+
+    async def test_failed_lookup_does_not_post(self):
+        await self.enqueue()
+        discord = self.discord(
+            ["accepted_then_timeout"], lookups=[Retryable("HTTP 503: unavailable")],
+        )
+        await self.dispatch(discord)
+
+        self.clock.advance(minutes=6)
+        self.assertEqual(await self.dispatch(discord), {"sent": 0, "retrying": 1, "failed": 0})
+        self.assertEqual(len(discord.calls), 1)
+        self.assertEqual(self.row()["last_error"], "HTTP 503: unavailable")
+
+        self.clock.advance(minutes=2)
+        await self.dispatch(discord)
+        self.assertEqual(discord.posted, ["1000"])
+        self.assertEqual(self.row()["discord_message_id"], "1000")
+
+    async def test_interrupted_send_is_reclaimed_and_checked_after_lease_expires(self):
         await self.enqueue()
         self.db.connection.execute("""
             UPDATE discord_notifications
             SET status = 'sending', lease_token = 'crashed', attempt_count = 1, next_attempt_at = ?
         """, ((START + LEASE).strftime("%Y-%m-%dT%H:%M:%SZ"),))
         self.db.connection.commit()
-        discord = FakeDiscord()
+        discord = self.discord()
 
         await self.dispatch(discord)
         self.assertEqual(discord.calls, [])
 
         self.clock.advance(minutes=2)
         await self.dispatch(discord)
+        self.assertEqual(discord.finds, [START - timedelta(minutes=1)])
         self.assertEqual(self.row()["status"], "sent")
         self.assertEqual(self.row()["attempt_count"], 2)
 
     async def test_late_result_from_expired_lease_does_not_overwrite(self):
         await self.enqueue()
         clock = self.clock
+        other = self.discord()
+        test = self
 
-        async def slow_then_reclaimed(channel_id, payload, nonce):
-            # 送信中にリースが切れ、別の実行が投稿を済ませた。
-            clock.advance(minutes=3)
-            await dispatch_due_notifications(self.db, FakeDiscord(), clock)
-            return Retryable("タイムアウト")
+        class Slow(FakeDiscord):
+            async def post_message(self, channel_id, payload, nonce):
+                # 送信中にリースが切れ、別の実行が投稿を済ませた。
+                clock.advance(minutes=3)
+                await dispatch_due_notifications(test.db, other, clock)
+                return Retryable("タイムアウト", uncertain=True)
 
-        await dispatch_due_notifications(self.db, slow_then_reclaimed, clock)
+        await dispatch_due_notifications(self.db, Slow(clock), clock)
         self.assertEqual(self.row()["status"], "sent")
+        self.assertEqual(self.row()["discord_message_id"], "1000")
 
     async def test_rejected_notification_fails_and_can_be_retried(self):
         await self.enqueue()
-        discord = FakeDiscord([Rejected("HTTP 403: Missing Access")])
+        discord = self.discord([Rejected("HTTP 403: Missing Access")])
 
         self.assertEqual(await self.dispatch(discord), {"sent": 0, "retrying": 0, "failed": 1})
         row = self.row()
         self.assertEqual((row["status"], row["last_error"]), ("failed", "HTTP 403: Missing Access"))
         self.assertIsNone(row["next_attempt_at"])
+        self.assertIsNone(row["uncertain_since"])
 
         self.clock.advance(hours=1)
         await self.dispatch(discord)
@@ -224,34 +326,34 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_gives_up_after_max_attempts_with_backoff(self):
         await self.enqueue()
-        discord = FakeDiscord([Retryable("HTTP 503")] * MAX_ATTEMPTS)
+        discord = self.discord([Retryable("HTTP 503", uncertain=True)] * MAX_ATTEMPTS)
         delays = []
 
         for _ in range(MAX_ATTEMPTS):
             await self.dispatch(discord)
-            row = self.row()
-            if row["status"] == "pending":
-                due = datetime.fromisoformat(row["next_attempt_at"])
-                delays.append(int((due - self.clock()).total_seconds() // 60))
-                self.clock.value = due
+            if self.row()["status"] == "pending":
+                delays.append(self.due_in_minutes())
+                self.clock.advance(minutes=delays[-1])
 
         self.assertEqual(delays, [1, 2, 4, 8, 16])
         self.assertEqual(self.row()["status"], "failed")
         self.assertEqual(self.row()["attempt_count"], MAX_ATTEMPTS)
+        self.assertEqual(self.row()["uncertain_since"], "2027-01-10T00:00:00Z")
 
     async def test_rate_limit_waits_and_stops_the_run(self):
         await self.enqueue("a")
         await self.enqueue("b")
-        discord = FakeDiscord([Retryable("HTTP 429", retry_after=2.5)])
+        discord = self.discord([Retryable("HTTP 429", retry_after=2.5)])
 
         self.assertEqual(await self.dispatch(discord), {"sent": 0, "retrying": 1, "failed": 0})
         self.assertEqual(len(discord.calls), 1)
         self.assertEqual(self.row("a")["next_attempt_at"], "2027-01-10T00:00:02Z")
+        self.assertIsNone(self.row("a")["uncertain_since"])
 
     async def test_sender_exception_is_retried_and_other_notifications_continue(self):
         await self.enqueue("a")
         await self.enqueue("b")
-        discord = FakeDiscord([RuntimeError("boom")])
+        discord = self.discord([RuntimeError("boom")])
 
         self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 1, "failed": 0})
         self.assertEqual(self.row("a")["status"], "pending")
@@ -288,7 +390,71 @@ class ClassifyTest(unittest.TestCase):
             "nonce": "abc", "enforce_nonce": True,
         })
 
+    def test_server_errors_are_uncertain(self):
+        self.assertTrue(classify(504, "").uncertain)
+        self.assertFalse(classify(429, '{"retry_after": 1}').uncertain)
+
+    def test_snowflake_matches_discord_epoch(self):
+        self.assertEqual(snowflake(datetime(2015, 1, 1, tzinfo=UTC)), 0)
+        self.assertEqual(snowflake(datetime(2015, 1, 1, 0, 0, 1, tzinfo=UTC)), 1000 << 22)
+
+    def test_match_page_requires_bot_author_and_same_content(self):
+        payload = {"content": "通知", "embeds": [{"title": "1月", "description": "活動"}]}
+        page = [
+            {"id": "1", "author": {"id": "user"}, "content": "通知",
+             "embeds": [{"type": "rich", "title": "1月", "description": "活動"}]},
+            {"id": "2", "author": {"id": "bot"}, "content": "別の通知", "embeds": []},
+            {"id": "3", "author": {"id": "bot"}, "content": "通知",
+             "embeds": [{"type": "rich", "title": "1月", "description": "活動"}]},
+        ]
+        self.assertEqual(match_page(page, payload, "bot"), "3")
+        self.assertIsNone(match_page(page[:2], payload, "bot"))
+
     def test_nonce_fits_discord_limit_and_is_stable(self):
         nonce = discord_nonce("activity:" + "x" * 100)
         self.assertEqual(len(nonce), 25)
         self.assertEqual(nonce, discord_nonce("activity:" + "x" * 100))
+
+
+class DiscordClientFindTest(unittest.IsolatedAsyncioTestCase):
+    def client(self, responses):
+        client = DiscordClient("token")
+        requests = []
+
+        async def request(method, path, body=None):
+            requests.append(path)
+            status, data = responses.pop(0)
+            return status, json.dumps(data)
+
+        client._request = request
+        return client, requests
+
+    async def test_finds_message_on_later_page(self):
+        payload = {"content": "通知"}
+        first = [{"id": str(i), "author": {"id": "bot"}, "content": "他"} for i in range(1, 101)]
+        client, requests = self.client([
+            (200, {"id": "bot"}),
+            (200, first),
+            (200, [{"id": "200", "author": {"id": "bot"}, "content": "通知"}]),
+        ])
+
+        result = await client.find_message("ch", payload, datetime(2015, 1, 1, 0, 0, 1, tzinfo=UTC))
+
+        self.assertEqual(result, Posted("200"))
+        self.assertEqual(requests, [
+            "/users/@me",
+            f"/channels/ch/messages?after={1000 << 22}&limit=100",
+            "/channels/ch/messages?after=100&limit=100",
+        ])
+
+    async def test_not_found_and_failures(self):
+        client, _ = self.client([(200, {"id": "bot"}), (200, [])])
+        self.assertEqual(await client.find_message("ch", {"content": "x"}, START), NotFound())
+
+        client, _ = self.client([(200, {"id": "bot"}), (503, {"message": "down"})])
+        result = await client.find_message("ch", {"content": "x"}, START)
+        self.assertEqual(result, Retryable("HTTP 503: down"))
+
+        client, _ = self.client([(200, {"id": "bot"}), (403, {"message": "Missing Access"})])
+        self.assertEqual(await client.find_message("ch", {"content": "x"}, START),
+                         Rejected("HTTP 403: Missing Access"))
