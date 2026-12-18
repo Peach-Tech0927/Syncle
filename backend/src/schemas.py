@@ -214,6 +214,20 @@ class CandidateTimes(BaseModel):
         return _reject_fractional_seconds(value)
 
 
+class RegistrationCandidate(CandidateTimes):
+    cycle_id: str
+    candidate_id: str
+    title: str
+    available_count: int = Field(ge=0)
+    registration_status: Literal["unregistered", "registered"]
+    activity_id: str | None
+
+
+class RegistrationCandidateList(BaseModel):
+    month: Month
+    items: list[RegistrationCandidate]
+
+
 class Candidate(CandidateTimes):
     id: str
     location: Location | None = None
@@ -257,6 +271,13 @@ class ResponseSelection(BaseModel):
         description="参加可能な候補日のID。空配列は全候補日で参加不可という回答。",
         json_schema_extra={"uniqueItems": True},
     )
+
+    @field_validator("available_candidate_ids")
+    @classmethod
+    def reject_duplicates(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("候補日のIDが重複しています。")
+        return value
 
 
 class MyResponse(ResponseSelection):
