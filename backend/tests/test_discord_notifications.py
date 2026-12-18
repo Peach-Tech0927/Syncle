@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 from discord_client import (
     DiscordClient,
-    NotFound, Posted, Rejected, Retryable, classify, match_page, message_body, snowflake,
+    NotFound, Posted, Rejected, Retryable, classify, match_page, message_body, snowflake, tagged,
 )
 from scheduled import run_scheduled
 from services.discord_notifications import (
-    LEASE, MAX_ATTEMPTS, discord_nonce, dispatch_due_notifications, enqueue_notification,
+    LEASE, MAX_ATTEMPTS, discord_nonce, notification_ref, dispatch_due_notifications, enqueue_notification,
     retry_failed_notification,
 )
 
@@ -58,13 +58,14 @@ class FakeDiscord:
 
     NONCE_WINDOW = timedelta(minutes=5)
 
-    def __init__(self, clock, results=(), lookups=()):
+    def __init__(self, clock, results=(), lookups=(), link_preview=False):
         self.clock = clock
+        self.link_preview = link_preview
         self.results = list(results)
         self.lookups = list(lookups)
         self.calls = []
         self.finds = []
-        self.messages = []  # (id, nonce, created_at, payload)
+        self.messages = []  # (id, nonce, created_at, 履歴で返すメッセージ)
 
     def accept(self, payload, nonce):
         now = self.clock()
@@ -72,7 +73,12 @@ class FakeDiscord:
             if other == nonce and now - created < self.NONCE_WINDOW:
                 return message_id
         message_id = str(1000 + len(self.messages))
-        self.messages.append((message_id, nonce, now, payload))
+        embeds = list(payload.get("embeds", []))
+        if self.link_preview:
+            # Discord が本文の URL からリンクプレビューの埋め込みを追加する。
+            embeds.append({"type": "link", "title": "Preview", "url": "https://example.org"})
+        history = {"id": message_id, "author": {"id": "bot"}, "content": payload["content"], "embeds": embeds}
+        self.messages.append((message_id, nonce, now, history))
         return message_id
 
     async def post_message(self, channel_id, payload, nonce):
@@ -89,14 +95,13 @@ class FakeDiscord:
             return Retryable("Discord API がタイムアウトしました", uncertain=True)
         return result
 
-    async def find_message(self, channel_id, payload, since):
+    async def find_message(self, channel_id, ref, since):
         self.finds.append(since)
         if self.lookups:
             return self.lookups.pop(0)
-        for message_id, _, created, posted in self.messages:
-            if created >= since and posted == payload:
-                return Posted(message_id)
-        return NotFound()
+        history = [message for _, _, created, message in self.messages if created >= since]
+        message_id = match_page(history, ref, "bot")
+        return Posted(message_id) if message_id else NotFound()
 
     @property
     def posted(self):
@@ -132,8 +137,8 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
             self.env, notification_id, {"content": "1月の活動が決まりました"}, send_at, **kwargs,
         )
 
-    def discord(self, results=(), lookups=()):
-        return FakeDiscord(self.clock, results, lookups)
+    def discord(self, results=(), lookups=(), link_preview=False):
+        return FakeDiscord(self.clock, results, lookups, link_preview)
 
     def dispatch(self, discord):
         return dispatch_due_notifications(self.db, discord, self.clock)
@@ -181,7 +186,8 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
         self.clock.advance(minutes=5)
         self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 0, "failed": 0})
         self.assertEqual(discord.calls, [
-            ("123456789", {"content": "1月の活動が決まりました"}, discord_nonce("activity:act_1:published")),
+            ("123456789", {"content": "1月の活動が決まりました\n-# 通知 " + notification_ref("activity:act_1:published")},
+             discord_nonce("activity:act_1:published")),
         ])
         self.assertEqual(discord.finds, [])  # 結果が確定している送信では照合しない
         row = self.row()
@@ -238,6 +244,61 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(discord.calls), 1)
         self.assertEqual(discord.finds, [START - timedelta(minutes=1)])
         self.assertEqual(self.row()["discord_message_id"], "1000")
+
+    async def test_link_preview_does_not_cause_duplicate_post(self):
+        payload = {"content": "詳細 https://example.org", "embeds": [{"title": "1月の活動"}]}
+        await enqueue_notification(self.env, "with-link", payload, START)
+        discord = self.discord(["accepted_then_timeout"], link_preview=True)
+        await self.dispatch(discord)
+
+        self.clock.advance(minutes=6)
+        self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 0, "failed": 0})
+
+        self.assertEqual(discord.posted, ["1000"])
+        self.assertEqual(len(discord.calls), 1)
+        self.assertEqual(self.row("with-link")["discord_message_id"], "1000")
+
+    async def test_same_content_of_other_notification_is_not_matched(self):
+        await self.enqueue("a")
+        discord = self.discord()
+        await self.dispatch(discord)
+
+        # 30秒後に同じ本文の別通知 B を送ったが、受理される前にタイムアウトした。
+        self.clock.advance(seconds=30)
+        await self.enqueue("b", send_at=self.clock())
+        discord.results = [Retryable("タイムアウト", uncertain=True)]
+        await self.dispatch(discord)
+
+        self.clock.advance(minutes=6)
+        self.assertEqual(await self.dispatch(discord), {"sent": 1, "retrying": 0, "failed": 0})
+
+        self.assertEqual(discord.posted, ["1000", "1001"])
+        self.assertEqual(self.row("a")["discord_message_id"], "1000")
+        self.assertEqual(self.row("b")["discord_message_id"], "1001")
+        self.assertEqual(self.row("b")["status"], "sent")
+
+    async def test_save_failure_does_not_leave_notification_sending(self):
+        await self.enqueue("a")
+        await self.enqueue("b")
+        # 別の通知がすでに同じメッセージ ID を持っている状態を作る。
+        self.db.connection.execute("""
+            UPDATE discord_notifications
+            SET status = 'sent', discord_message_id = '1000', sent_at = next_attempt_at,
+                next_attempt_at = NULL
+            WHERE id = 'b'
+        """)
+        self.db.connection.commit()
+
+        self.assertEqual(await self.dispatch(self.discord()), {"sent": 0, "retrying": 1, "failed": 0})
+
+        row = self.row("a")
+        self.assertEqual(row["status"], "pending")
+        self.assertIn("送信結果を保存できませんでした", row["last_error"])
+        self.assertEqual(row["uncertain_since"], "2027-01-10T00:00:00Z")
+
+    async def test_enqueue_rejects_content_too_long_with_identifier(self):
+        with self.assertRaises(ValueError):
+            await enqueue_notification(self.env, "long", {"content": "x" * 1990}, START)
 
     async def test_unposted_timeout_is_posted_again_after_lookup(self):
         await self.enqueue()
@@ -398,17 +459,21 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(snowflake(datetime(2015, 1, 1, tzinfo=UTC)), 0)
         self.assertEqual(snowflake(datetime(2015, 1, 1, 0, 0, 1, tzinfo=UTC)), 1000 << 22)
 
-    def test_match_page_requires_bot_author_and_same_content(self):
-        payload = {"content": "通知", "embeds": [{"title": "1月", "description": "活動"}]}
+    def test_tagged_appends_identifier_line(self):
+        self.assertEqual(tagged({"content": "通知", "embeds": []}, "abc"),
+                         {"content": "通知\n-# 通知 abc", "embeds": []})
+        self.assertEqual(tagged({"embeds": [{"title": "t"}]}, "abc"),
+                         {"embeds": [{"title": "t"}], "content": "-# 通知 abc"})
+
+    def test_match_page_requires_bot_author_and_identifier(self):
         page = [
-            {"id": "1", "author": {"id": "user"}, "content": "通知",
-             "embeds": [{"type": "rich", "title": "1月", "description": "活動"}]},
-            {"id": "2", "author": {"id": "bot"}, "content": "別の通知", "embeds": []},
-            {"id": "3", "author": {"id": "bot"}, "content": "通知",
-             "embeds": [{"type": "rich", "title": "1月", "description": "活動"}]},
+            {"id": "1", "author": {"id": "user"}, "content": "通知\n-# 通知 abc"},
+            {"id": "2", "author": {"id": "bot"}, "content": "通知\n-# 通知 xyz"},
+            {"id": "3", "author": {"id": "bot"}, "content": "通知\n-# 通知 abc",
+             "embeds": [{"type": "link", "url": "https://example.org"}]},
         ]
-        self.assertEqual(match_page(page, payload, "bot"), "3")
-        self.assertIsNone(match_page(page[:2], payload, "bot"))
+        self.assertEqual(match_page(page, "abc", "bot"), "3")
+        self.assertIsNone(match_page(page[:2], "abc", "bot"))
 
     def test_nonce_fits_discord_limit_and_is_stable(self):
         nonce = discord_nonce("activity:" + "x" * 100)
@@ -430,15 +495,14 @@ class DiscordClientFindTest(unittest.IsolatedAsyncioTestCase):
         return client, requests
 
     async def test_finds_message_on_later_page(self):
-        payload = {"content": "通知"}
         first = [{"id": str(i), "author": {"id": "bot"}, "content": "他"} for i in range(1, 101)]
         client, requests = self.client([
             (200, {"id": "bot"}),
             (200, first),
-            (200, [{"id": "200", "author": {"id": "bot"}, "content": "通知"}]),
+            (200, [{"id": "200", "author": {"id": "bot"}, "content": "通知\n-# 通知 ref"}]),
         ])
 
-        result = await client.find_message("ch", payload, datetime(2015, 1, 1, 0, 0, 1, tzinfo=UTC))
+        result = await client.find_message("ch", "ref", datetime(2015, 1, 1, 0, 0, 1, tzinfo=UTC))
 
         self.assertEqual(result, Posted("200"))
         self.assertEqual(requests, [
@@ -449,12 +513,12 @@ class DiscordClientFindTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_not_found_and_failures(self):
         client, _ = self.client([(200, {"id": "bot"}), (200, [])])
-        self.assertEqual(await client.find_message("ch", {"content": "x"}, START), NotFound())
+        self.assertEqual(await client.find_message("ch", "ref", START), NotFound())
 
         client, _ = self.client([(200, {"id": "bot"}), (503, {"message": "down"})])
-        result = await client.find_message("ch", {"content": "x"}, START)
+        result = await client.find_message("ch", "ref", START)
         self.assertEqual(result, Retryable("HTTP 503: down"))
 
         client, _ = self.client([(200, {"id": "bot"}), (403, {"message": "Missing Access"})])
-        self.assertEqual(await client.find_message("ch", {"content": "x"}, START),
+        self.assertEqual(await client.find_message("ch", "ref", START),
                          Rejected("HTTP 403: Missing Access"))

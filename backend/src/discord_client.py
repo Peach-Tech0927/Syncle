@@ -103,28 +103,38 @@ def snowflake(value: datetime) -> int:
     return max(int(value.timestamp() * 1000) - DISCORD_EPOCH_MS, 0) << 22
 
 
-def _embed_keys(embeds: Any) -> list[tuple[Any, Any]]:
-    if not isinstance(embeds, list):
-        return []
-    return [(e.get("title"), e.get("description")) for e in embeds if isinstance(e, dict)]
+MAX_CONTENT_LENGTH = 2000
 
 
-def same_message(message: dict[str, Any], payload: dict[str, Any], bot_user_id: str) -> bool:
-    """Bot が投稿した、予約内容と同じ本文のメッセージかどうか。"""
+def marker(ref: str) -> str:
+    """通知固有の識別子を示す本文の最終行（Discord の小さな補足テキスト）。"""
+    return f"-# 通知 {ref}"
+
+
+def tagged(payload: dict[str, Any], ref: str) -> dict[str, Any]:
+    """本文の末尾に識別子の行を加える。
+
+    Discord はリンクプレビューなどで embeds を書き換えることがあるが、本文は投稿したまま残る。
+    """
+    content = payload.get("content") or ""
+    line = marker(ref)
+    return {**payload, "content": f"{content}\n{line}" if content else line}
+
+
+def has_marker(message: dict[str, Any], ref: str, bot_user_id: str) -> bool:
+    """Bot が投稿した、指定の識別子を持つメッセージかどうか。"""
     author = message.get("author")
     if not isinstance(author, dict) or author.get("id") != bot_user_id:
         return False
-    return (
-        message.get("content", "") == payload.get("content", "")
-        and _embed_keys(message.get("embeds")) == _embed_keys(payload.get("embeds"))
-    )
+    content = message.get("content")
+    return isinstance(content, str) and content.splitlines()[-1:] == [marker(ref)]
 
 
-def match_page(messages: Any, payload: dict[str, Any], bot_user_id: str) -> str | None:
+def match_page(messages: Any, ref: str, bot_user_id: str) -> str | None:
     if not isinstance(messages, list):
         return None
     for message in messages:
-        if isinstance(message, dict) and same_message(message, payload, bot_user_id):
+        if isinstance(message, dict) and has_marker(message, ref, bot_user_id):
             return str(message["id"])
     return None
 
@@ -157,8 +167,8 @@ class DiscordClient:
             return Retryable(f"Discord API への接続に失敗しました: {exc}", uncertain=True)
         return classify(status, body)
 
-    async def find_message(self, channel_id: str, payload: dict[str, Any], since: datetime) -> FindResult:
-        """since 以降に Bot が投稿した同じ内容のメッセージを探す。
+    async def find_message(self, channel_id: str, ref: str, since: datetime) -> FindResult:
+        """since 以降に Bot が投稿した、識別子 ref を持つメッセージを探す。
 
         チャンネルの「メッセージ履歴を読む」権限が必要。
         """
@@ -177,7 +187,7 @@ class DiscordClient:
                 data = _json(body)
                 if status != 200 or not isinstance(data, list):
                     return _lookup_failure(status, body, data)
-                if (message_id := match_page(data, payload, self._bot_user_id)) is not None:
+                if (message_id := match_page(data, ref, self._bot_user_id)) is not None:
                     return Posted(message_id)
                 if len(data) < PAGE_SIZE:
                     return NotFound()

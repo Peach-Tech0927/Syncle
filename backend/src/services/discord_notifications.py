@@ -6,9 +6,10 @@
 - 確保した実行は lease_token を持ち、結果の保存も同じトークンを条件に行う。
 - Discord には通知 ID から作った nonce と enforce_nonce を送る。数分以内の再送なら、
   Discord は新しく投稿せず既存のメッセージを返す。
+- 本文の末尾に通知固有の識別子の行（`-# 通知 xxxxxxxxxxxx`）を加えて投稿する。
 - タイムアウトなどで投稿されたか分からない場合は uncertain_since に時刻を残す。以後の再試行では、
-  投稿する前にその時刻以降の Bot のメッセージを照合し、見つかればそのメッセージ ID を保存する。
-  nonce の有効期間を過ぎた再試行でも二重に投稿しない。
+  投稿する前にその時刻以降の Bot のメッセージから識別子が一致するものを探し、見つかればその
+  メッセージ ID を保存する。nonce の有効期間を過ぎた再試行でも二重に投稿しない。
 """
 
 import json
@@ -18,7 +19,7 @@ from hashlib import sha256
 from typing import Any, Protocol
 from uuid import uuid4
 
-from discord_client import FindResult, NotFound, Posted, PostResult, Retryable
+from discord_client import MAX_CONTENT_LENGTH, FindResult, NotFound, Posted, PostResult, Retryable, tagged
 
 MAX_ATTEMPTS = 6
 # 処理中のまま止まった通知を再び送信できるようにするまでの時間。
@@ -31,7 +32,7 @@ LOOKUP_MARGIN = timedelta(minutes=1)
 class DiscordApi(Protocol):
     async def post_message(self, channel_id: str, payload: dict[str, Any], nonce: str) -> PostResult: ...
 
-    async def find_message(self, channel_id: str, payload: dict[str, Any], since: datetime) -> FindResult: ...
+    async def find_message(self, channel_id: str, ref: str, since: datetime) -> FindResult: ...
 
 
 def utc_text(value: datetime) -> str:
@@ -45,6 +46,11 @@ def _parse_utc(value: str) -> datetime:
 def discord_nonce(notification_id: str) -> str:
     """通知ごとに固定の nonce（Discord の上限の25文字）を作る。"""
     return sha256(notification_id.encode()).hexdigest()[:25]
+
+
+def notification_ref(notification_id: str) -> str:
+    """本文に載せる通知固有の識別子。"""
+    return discord_nonce(notification_id)[:12]
 
 
 def retry_delay(attempt_count: int) -> timedelta:
@@ -73,6 +79,8 @@ async def enqueue_notification(
         raise ValueError("notification_id と payload は必須です")
     if not channel:
         raise ValueError("投稿先のチャンネルがありません。DISCORD_CHANNEL_ID を設定してください")
+    if len(tagged(payload, notification_ref(notification_id))["content"]) > MAX_CONTENT_LENGTH:
+        raise ValueError("本文が長すぎます（識別子の行を含めて2000文字まで）")
     scheduled = utc_text(send_at)
     result = await env.DB.prepare("""
         INSERT INTO discord_notifications
@@ -149,13 +157,14 @@ async def _record(db, job, result: PostResult, started: datetime, now: datetime)
 
 
 async def _deliver(api: DiscordApi, job, payload: dict[str, Any]) -> PostResult:
+    ref = notification_ref(job.id)
     if job.uncertain_since:
         found = await api.find_message(
-            job.channel_id, payload, _parse_utc(job.uncertain_since) - LOOKUP_MARGIN
+            job.channel_id, ref, _parse_utc(job.uncertain_since) - LOOKUP_MARGIN
         )
         if not isinstance(found, NotFound):
             return found  # 投稿済み、または照合できないため今回は投稿しない
-    return await api.post_message(job.channel_id, payload, discord_nonce(job.id))
+    return await api.post_message(job.channel_id, tagged(payload, ref), discord_nonce(job.id))
 
 
 async def dispatch_due_notifications(
@@ -173,7 +182,12 @@ async def dispatch_due_notifications(
             result = await _deliver(api, job, json.loads(job.payload_json))
         except Exception as exc:  # noqa: BLE001 - 1件の失敗で残りの通知を止めない
             result = Retryable(f"送信処理でエラーが発生しました: {exc}", uncertain=True)
-        await _record(db, job, result, started, now())
+        try:
+            await _record(db, job, result, started, now())
+        except Exception as exc:  # noqa: BLE001 - 保存に失敗した通知を処理中のまま残さない
+            # 投稿済みの可能性があるため、次の再試行では投稿前に照合する。
+            result = Retryable(f"送信結果を保存できませんでした: {exc}", uncertain=True)
+            await _record(db, job, result, started, now())
         if isinstance(result, Posted):
             counts["sent"] += 1
         elif isinstance(result, Retryable) and job.attempt_count < MAX_ATTEMPTS:
