@@ -19,6 +19,10 @@ export function Scheduling() {
       {mockCycle.target_month === month ? (
         <>
           <p>回答画面（仮）</p>
+          <p>
+            {mockCycle.progress.submitted}/{mockCycle.progress.total}
+            人が回答済み
+          </p>
           <p>回答締め切り {formatDeadline(mockCycle.answer_deadline_at)}</p>
           <p>自動調整期限 {formatDeadline(mockCycle.decision_deadline_at)}</p>
           <button onClick={() => setMode("available")}>参加可</button>
