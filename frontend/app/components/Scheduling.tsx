@@ -12,6 +12,16 @@ export function Scheduling() {
   const [mode, setMode] = useState("available");
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
+  function markRestUnavailable() {
+    const next = { ...answers };
+    mockCycle.candidates.forEach((c) => {
+      if (answers[c.id] === undefined) {
+        next[c.id] = "unavailable";
+      }
+    });
+    setAnswers(next);
+  }
+
   return (
     <div>
       <h1>日程調整</h1>
@@ -33,6 +43,7 @@ export function Scheduling() {
           <button onClick={() => setMode("available")}>参加可</button>
           <button onClick={() => setMode("unavailable")}>参加不可</button>
           <p>{mode}</p>
+          <button onClick={markRestUnavailable}>未回答を参加不可にする</button>
 
           {mockCycle.candidates.map((c) => {
             return (
