@@ -5,6 +5,7 @@ import { mockCycle } from "../types/mocks/mockCycle";
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
   const [mode, setMode] = useState("available");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
 
   return (
     <div>
@@ -26,11 +27,14 @@ export function Scheduling() {
 
           {mockCycle.candidates.map((c) => {
             return (
-              <>
-                <ul>
-                  <li key={c.id}>{c.starts_at}</li>
-                </ul>
-              </>
+              <div key={c.id}>
+                <button
+                  onClick={() => setAnswers({ ...answers, [c.id]: mode })}
+                >
+                  {c.starts_at}
+                </button>
+                <p>{answers[c.id] ?? "未回答"}</p>
+              </div>
             );
           })}
         </>
