@@ -6,8 +6,11 @@ export default function Check() {
   const now = new Date();
   const thisMonth = `${now.getFullYear()}-${now.getMonth() + 1}`;
   const monthParam = searchParams.get("month");
+  const m = Number(monthParam?.split("-")[1]);
   const month =
-    monthParam && /^\d{4}-\d{1,2}$/.test(monthParam) ? monthParam : thisMonth;
+    monthParam && /^\d{4}-\d{1,2}$/.test(monthParam) && 1 <= m && m <= 12
+      ? monthParam
+      : thisMonth;
   const [year, mon] = month.split("-");
   const next = new Date(Number(year), Number(mon));
   const nextMonth = `${next.getFullYear()}-${next.getMonth() + 1}`;
