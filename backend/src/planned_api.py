@@ -1,8 +1,5 @@
 """公開前の API 契約を OpenAPI に追記する。リクエストを処理するルートは登録しない。"""
 
-from typing import Literal
-
-from pydantic import BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
 from errors import (
@@ -13,26 +10,10 @@ from schemas import (
     MONTH_PATTERN,
     ActivityDetail,
     ApiError,
-    CandidateTimes,
     CycleEnvelope,
-    Month,
     ResponseSelection,
     SavedResponse,
 )
-
-
-class RegistrationCandidate(CandidateTimes):
-    cycle_id: str
-    candidate_id: str
-    title: str
-    available_count: int = Field(ge=0)
-    registration_status: Literal["unregistered", "registered"]
-    activity_id: str | None
-
-
-class RegistrationCandidateList(BaseModel):
-    month: Month
-    items: list[RegistrationCandidate]
 
 
 # サンプルには異なる操作時点のデータを使う。
@@ -112,6 +93,11 @@ ACTIVITY_DETAIL = {
     "official_event_url": None,
     "google_calendar": {"status": "pending", "event_url": None},
 }
+ACTIVITY_CANDIDATES = {"month": MONTH, "items": [{
+    "cycle_id": CYCLE_ID, "candidate_id": "cand_23", "title": CYCLE_TITLE,
+    "starts_at": CANDIDATES[1]["starts_at"], "ends_at": CANDIDATES[1]["ends_at"],
+    "available_count": 5, "registration_status": "unregistered", "activity_id": None,
+}]}
 CYCLE_SUMMARY = {"id": CYCLE_ID, "kind": "activity", "title": CYCLE_TITLE, "status": "collecting"}
 OPEN_CYCLE = {
     **CYCLE_SUMMARY,
@@ -222,7 +208,6 @@ def operation(
 
 
 SCHEDULING = "日程調整（仕様案）"
-REGISTRATION = "日程登録（仕様案）"
 
 PLANNED_PATHS = {
     "/api/scheduling/{cycle_id}/my-response": {
@@ -247,31 +232,10 @@ PLANNED_PATHS = {
             ),
         ),
     },
-    "/api/organizer/activity-candidates": {
-        "get": operation(
-            REGISTRATION, "掲載できる対面活動候補を取得",
-            "日程調整の集計後に登録対象となった日時を月単位で返す。候補日ごとに掲載状況を管理する。",
-            "list_activity_registration_candidates",
-            {
-                "200": response(
-                    "集計後の候補日時。未掲載の場合は activity_id が null。",
-                    RegistrationCandidateList,
-                    {"month": MONTH, "items": [{
-                        "cycle_id": CYCLE_ID, "candidate_id": "cand_23", "title": CYCLE_TITLE,
-                        "starts_at": CANDIDATES[1]["starts_at"], "ends_at": CANDIDATES[1]["ends_at"],
-                        "available_count": 5, "registration_status": "unregistered", "activity_id": None,
-                    }]},
-                ),
-                "422": VALIDATION_ERROR,
-            },
-            organizer=True, parameters=(month_parameter(),),
-        ),
-    },
 }
 
 API_MODELS = (
-    ActivityDetail, CycleEnvelope, ResponseSelection, SavedResponse,
-    RegistrationCandidateList, ApiError,
+    ActivityDetail, CycleEnvelope, ResponseSelection, SavedResponse, ApiError,
 )
 
 

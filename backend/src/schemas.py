@@ -214,6 +214,20 @@ class CandidateTimes(BaseModel):
         return _reject_fractional_seconds(value)
 
 
+class RegistrationCandidate(CandidateTimes):
+    cycle_id: str
+    candidate_id: str
+    title: str
+    available_count: int = Field(ge=0)
+    registration_status: Literal["unregistered", "registered"]
+    activity_id: str | None
+
+
+class RegistrationCandidateList(BaseModel):
+    month: Month
+    items: list[RegistrationCandidate]
+
+
 class Candidate(CandidateTimes):
     id: str
     location: Location | None = None
