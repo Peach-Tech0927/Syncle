@@ -1,5 +1,6 @@
 import { useRevalidator, useSearchParams } from "react-router";
 import { TButton, TCard, TCardTitle, TLink, TLinkButton, TText } from "tokiwagi-ui/react";
+import { DeleteActivityButton } from "../components/DeleteActivityButton";
 import { getActivityDetail, locationLabel } from "../utils/activities";
 import { eventDateLabels, japanDateKey, japanTime, makeDate } from "../utils/date";
 import { useAppLink } from "../utils/navigation";
@@ -22,9 +23,10 @@ export default function ActivityDetail({ loaderData }: Route.ComponentProps) {
     ? activity?.occurrences.find((entry) => entry.date === date)
     : activity?.occurrences[0];
   const returnDate = occurrence?.date ?? date;
-  const backLink = useAppLink(returnDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(returnDate)
+  const listPath = returnDate && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(returnDate)
     ? "/check?month=" + returnDate.slice(0, 7)
-    : "/check");
+    : "/check";
+  const backLink = useAppLink(listPath);
 
   if (!activity || !occurrence) {
     return (
@@ -99,6 +101,7 @@ export default function ActivityDetail({ loaderData }: Route.ComponentProps) {
             </ul>
           </section>
         )}
+        <DeleteActivityButton activity={activity} listPath={listPath} />
       </TCard>
     </main>
   );

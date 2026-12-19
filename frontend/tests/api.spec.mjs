@@ -89,6 +89,14 @@ test("GET /api/activities returns activities and notes saved in D1", async ({ re
     .toEqual([{ date: "2027-03-01", starts_at: null, ends_at: null }]);
 });
 
+test("GET /api/activities returns school events as notes with a category", async ({ request }) => {
+  const response = await request.get("/api/activities", { params: { month: "2027-04" } });
+  expect(response.status()).toBe(200);
+  expect((await response.json()).notes).toEqual([
+    { date: "2027-04-29", label: "祝日授業日", category: "school", description: "昭和の日" },
+  ]);
+});
+
 test("GET /api/activities returns empty lists for a month without data", async ({ request }) => {
   const month = "2027-01";
   const response = await request.get("/api/activities", { params: { month } });
@@ -202,6 +210,25 @@ test("POST /api/organizer/activities requires Cloudflare Access and documents va
   expect(await response.json()).toEqual({
     error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
   });
+});
+
+test("DELETE /api/organizer/activities/{activity_id} requires Cloudflare Access and keeps the activity", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/organizer/activities/{activity_id}"].delete;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.operationId).toBe("delete_activity");
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["204", "401", "403", "404"]);
+  expect(operation.responses["204"].content).toBeUndefined();
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "activity_id", in: "path", required: true }));
+
+  // Access を経由しないローカル Worker では、削除する前に 401 を返す。
+  const response = await request.delete("/api/organizer/activities/act_no_room");
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+  expect((await request.get("/api/activities/act_no_room")).status()).toBe(200);
 });
 
 test("PUT /api/scheduling/{cycle_id}/my-response requires Cloudflare Access and documents valid examples", async ({ request }) => {

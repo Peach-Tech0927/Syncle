@@ -119,6 +119,21 @@ def test_returns_activities_and_notes_of_the_month_in_japan_time(client):
     }
 
 
+def test_school_events_are_returned_as_notes_with_category(client):
+    """学校関係の予定は category と祝日名付きの注記として、同じ日の注記・活動と並べて返す。"""
+    client.db.executescript("""
+        INSERT INTO school_events (local_date, event_type, title, description, academic_year, source)
+        VALUES ('2027-02-08', 'holiday_class', '祝日授業日', '建国記念の日', 2026, 'seikei_calendar'),
+               ('2027-03-01', 'holiday_class', '祝日授業日', '翌月', 2026, 'seikei_calendar');
+    """)
+    body = get_month(client, "2027-02")
+    assert body["notes"] == [
+        {"date": "2027-02-08", "label": "活動準備日"},
+        {"date": "2027-02-08", "label": "祝日授業日", "category": "school", "description": "建国記念の日"},
+    ]
+    assert [item["id"] for item in body["items"]] == ["act_no_room", "act_classroom", "evt_multi_day"]
+
+
 def test_event_crossing_months_and_undecided_time(client):
     body = get_month(client, "2027-03")
     assert [item["id"] for item in body["items"]] == ["evt_multi_day"]

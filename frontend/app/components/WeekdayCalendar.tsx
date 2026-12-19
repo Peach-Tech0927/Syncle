@@ -39,7 +39,14 @@ function CalendarDay({ date, today, items, notes }: ActivityList & { date: strin
             <span className="calendar-chevron"><TIcon name="chevron-right" size={16} /></span>
           </Link>
         ))}
-        {dayNotes.map((note) => <span className="calendar-note" key={note.label}>{note.label}</span>)}
+        {dayNotes.map((note, index) => note.category === "school" ? (
+          <span className="calendar-note calendar-school-note" key={"school:" + index}>
+            <span>{note.label}</span>
+            {note.description && <span>{"(" + note.description + ")"}</span>}
+          </span>
+        ) : (
+          <span className="calendar-note" key={note.label + ":" + index}>{note.label}</span>
+        ))}
       </div>
     </div>
   );

@@ -35,6 +35,9 @@ class Statement:
     async def all(self):
         return {"results": [dict(row) for row in self.execute()]}
 
+    async def run(self):
+        self.execute()
+
 
 class Database:
     def __init__(self):
@@ -51,8 +54,10 @@ class Database:
         # Let competing callers finish their reads before either transaction commits.
         await asyncio.sleep(0)
         with self.connection:
-            for statement in statements:
-                statement.execute()
+            return [
+                SimpleNamespace(results=[SimpleNamespace(**row) for row in statement.execute().fetchall()])
+                for statement in statements
+            ]
 
 
 UNTIMED = {"date": "2027-02-01", "starts_at": None, "ends_at": None}

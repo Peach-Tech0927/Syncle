@@ -78,6 +78,19 @@ export function publishRegistration(
   });
 }
 
+// 削除済みの予定（404）は、目的の状態になっているため成功として扱う。
+export async function deleteActivity(activityId: string) {
+  const response = await organizerFetch("/api/organizer/activities/" + encodeURIComponent(activityId), {
+    method: "DELETE",
+  });
+  if (response.ok || response.status === 404) return;
+  const body = await response.json().catch(() => null);
+  const message = response.status === 401
+    ? "ログインの有効期限が切れました。運営ページでログインし直してください。"
+    : body?.error?.message ?? "削除できませんでした。時間をおいて再試行してください。";
+  throw new RegistrationError(response.status, body?.error?.code ?? "request_failed", message);
+}
+
 export function candidateKey(candidate: RegistrationCandidate) {
   return JSON.stringify([candidate.cycle_id, candidate.candidate_id]);
 }

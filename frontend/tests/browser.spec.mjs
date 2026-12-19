@@ -32,11 +32,14 @@ test("activity list navigates by month and returns from activity detail in the S
   await expect(page.getByText("00:30〜02:00")).toBeVisible();
   await page.getByRole("link", { name: "閉じる" }).click();
   await expect(page).toHaveURL(/\/check\?month=2027-02$/);
-  await page.getByRole("link", { name: "日程登録" }).click();
+  // 未ログインでは運営向けメニューを出さず、直接開いた場合はログインへ案内する。
+  await expect(page.getByRole("link", { name: "日程登録" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "日程調整" })).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-spa-navigation", "active");
+  await page.goto("/register");
   await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "日程を登録する" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Cloudflare Access/ })).toHaveAttribute("href", "/register");
-  await expect(page.locator("html")).toHaveAttribute("data-spa-navigation", "active");
 });
 
 test("mobile activity list shows the agenda and links to a directly accessible weekend event", async ({ page }) => {
@@ -142,4 +145,11 @@ test("Swagger UI renders the Worker schema and can execute the health check", as
   await publish.getByRole("button", { name: "Execute" }).click();
   await expect(publish.locator(".live-responses-table")).toContainText("401");
   await expect(publish.locator(".live-responses-table")).toContainText("unauthenticated");
+});
+
+test("activity list shows school holiday class days in the weekday calendar", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-02-19T12:00:00+09:00"));
+  await page.goto("/check?month=2027-04");
+  const note = page.locator(".weekday-panel .calendar-school-note").filter({ hasText: "祝日授業日(昭和の日)" }).first();
+  await expect(note).toBeVisible();
 });

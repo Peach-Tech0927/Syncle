@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from auth import Organizer, require_scheduling_organizer
+from errors import NOT_FOUND_BODY, ApiFailure
 from planned_api import (
     ACTIVITY_CANDIDATES, ACTIVITY_DETAIL, ACTIVITY_REGISTRATION, EVENT_DETAIL, EVENT_REGISTRATION,
     FORBIDDEN, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY, MONTH, NOT_FOUND, UNAUTHORIZED,
@@ -11,6 +12,7 @@ from planned_api import (
 )
 from schemas import MONTH_PATTERN, ActivityDetail, ApiError, RegisterActivity, RegistrationCandidateList
 from services.activity_candidates import list_activity_candidates
+from services.activity_deletion import delete_activity
 from services.registration import OPERATION, RegistrationError, register_activity
 
 
@@ -21,6 +23,7 @@ async def handle_registration_error(_request: Request, exc: RegistrationError) -
 
 router = APIRouter()
 PATH = "/api/organizer/activities"
+DETAIL_PATH = PATH + "/{activity_id}"
 CANDIDATES_PATH = "/api/organizer/activity-candidates"
 
 
@@ -33,6 +36,8 @@ def add_registration_examples(schema: dict) -> None:
             **EVENT_DETAIL, "google_calendar": {"status": "pending", "event_url": None},
         }},
     }
+    # 予定IDは任意の文字列で検証エラーにならないため、FastAPI が自動で加える 422 を除く。
+    del schema["paths"][DETAIL_PATH]["delete"]["responses"]["422"]
     candidates = schema["paths"][CANDIDATES_PATH]["get"]["responses"]["200"]
     candidates["content"]["application/json"]["example"] = ACTIVITY_CANDIDATES
 
@@ -108,3 +113,29 @@ async def get_activity_candidates(
     _organizer: Organizer = Depends(require_scheduling_organizer),
 ) -> RegistrationCandidateList:
     return await list_activity_candidates(request.scope["env"].DB, month)
+
+
+@router.delete(
+    DETAIL_PATH,
+    tags=["日程登録"],
+    summary="対面活動・イベントを削除",
+    description=(
+        "掲載済みの予定を開催日、共有カレンダーの連携状況、通知ジョブとともに削除する。"
+        "未送信の Discord 当日案内は取り消し、送信済みの投稿は残す。"
+        "対面活動を削除すると、掲載元の候補日は未掲載に戻り、もう一度掲載できる。"
+        "削除済みの予定を指定した場合は 404 を返す。"
+    ),
+    operation_id="delete_activity",
+    status_code=204,
+    response_class=Response,
+    response_description="削除した。本文はない。",
+    openapi_extra={"security": [{"CloudflareAccess": []}]},
+    responses={401: UNAUTHORIZED, 403: FORBIDDEN, 404: NOT_FOUND},
+)
+async def remove_activity(
+    request: Request,
+    activity_id: Annotated[str, Path(description="削除する予定のID。", examples=[ACTIVITY_DETAIL["id"]])],
+    _organizer: Organizer = Depends(require_scheduling_organizer),
+) -> None:
+    if not await delete_activity(request.scope["env"].DB, activity_id):
+        raise ApiFailure(404, NOT_FOUND_BODY)

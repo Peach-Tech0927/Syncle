@@ -40,7 +40,10 @@ LIST_EXAMPLE = {
             }],
         },
     ],
-    "notes": [{"date": "2027-01-08", "label": "活動準備日"}],
+    "notes": [
+        {"date": "2027-01-08", "label": "活動準備日"},
+        {"date": "2027-01-11", "label": "祝日授業日", "category": "school", "description": "成人の日"},
+    ],
 }
 DETAIL_EXAMPLE = {
     **LIST_EXAMPLE["items"][1],

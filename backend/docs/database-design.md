@@ -26,7 +26,7 @@
 
 ## 月間一覧と掲載後の処理
 
-開催日は予定と別のテーブルに保存するため、複数日や月をまたぐイベントも同じ予定 ID で扱えます。月間一覧の `GET /api/activities` は日本時間でその月に開催日がある予定を1件ずつ返し、活動詳細の `GET /api/activities/{activity_id}` は予定の全開催日を返します。月間一覧の注記は `calendar_notes` から日付で取得します。
+開催日は予定と別のテーブルに保存するため、複数日や月をまたぐイベントも同じ予定 ID で扱えます。月間一覧の `GET /api/activities` は日本時間でその月に開催日がある予定を1件ずつ返し、活動詳細の `GET /api/activities/{activity_id}` は予定の全開催日を返します。月間一覧の注記は `calendar_notes` から日付で取得します。学年暦から取り込んだ学校関係の予定（`school_events`）も同じ注記として返し、`category: "school"` と祝日名などの `description` を付けます。
 
 共有カレンダーの登録状況は開催日ごと、通知ジョブは予定ごとに記録します。通知ジョブの状態は `pending`（待機中）、`sent`（送信済み）、`failed`（失敗）です。
 
@@ -35,6 +35,12 @@
 Cron は `next_attempt_at` を迎えた予約を取得し、送信中は次の取得時刻を2分後に設定します。結果は取得時の `attempt_count` と一致する場合だけ保存します。中断時と再試行時には開催日 ID と同じ `google_event_id` で Google 側の登録状況を照合します。[4回目のマイグレーション](../migrations/0004_calendar_sync.sql)ではエラーの記録欄と索引を追加し、既存の行は変更しません。旧版で作成された `next_attempt_at` が NULL の予約は自動送信しません。
 
 受付開始と予定掲載の POST には `Idempotency-Key` を指定できます。運営メンバー、操作、キーの組でリクエストのハッシュと最初の成功時の応答を保存する設計です。同じキーと内容の再送には保存した応答を返し、内容が異なる場合は `409` と `idempotency_key_reused` を返します。
+
+### 予定の削除
+
+`DELETE /api/organizer/activities/{activity_id}` は、日程調整の権限がある運営メンバーが掲載済みの予定を物理削除する API です。外部キーの参照元から順に、`calendar_event_syncs`、`activity_occurrences`、`activity_notification_jobs`、`activities` の行を1つのバッチで削除します。対面活動を削除すると `(cycle_id, candidate_id)` の組が空くため、候補日は `GET /api/organizer/activity-candidates` で `unregistered` に戻り、もう一度掲載できます。存在しない ID と削除済みの ID には `404` を返します。`activities` の DELETE が削除した行数で判定するため、同じ予定への削除が重なっても `204` を返すのは1件だけです。
+
+同じバッチで、`discord_notifications` のうち ID が `activity:{activity_id}:day_of:` で始まり、状態が `pending` か `failed` の当日案内と、その `activity_attendance_polls` を削除します。送信済み（`sent`）の投稿と、送信中（`sending`）の通知、それらの出欠は残します。削除後は月間一覧に予定が含まれないため、Cron は当日案内を予約しません。Cron が削除前に一覧を取得していた場合に備え、当日案内の予約は予定が残っているかの確認と同じ INSERT 文で行い、出欠は予約済みの当日案内がある場合だけ登録します。掲載時の `api_idempotency_keys` は残すため、同じキーで掲載を再送しても予定は作り直されません。
 
 ## テーブル一覧
 
@@ -50,6 +56,7 @@ Cron は `next_attempt_at` を迎えた予約を取得し、送信中は次の�
 | `activities` | 掲載済みの対面活動・イベントと案内、対面活動の掲載元 |
 | `activity_occurrences` | 予定ごとの開催日と開始・終了時刻 |
 | `calendar_notes` | 月間一覧に表示する日付ごとの注記 |
+| `school_events` | 学年暦から取り込む学校関係の予定（祝日授業日など）。日付・種類・取り込み元の組で1件 |
 | `api_idempotency_keys` | 再送キー、リクエストのハッシュ、成功時の HTTP ステータスと応答本文 |
 | `calendar_event_syncs` | 開催日ごとの共有カレンダーの予定 ID、登録状況、再試行情報 |
 | `activity_notification_jobs` | 予定ごとの通知状況と再試行情報 |
@@ -80,7 +87,7 @@ Cron は `next_attempt_at` を迎えた予約を取得し、送信中は次の�
 
 ## ER図
 
-図中の `PK` は主キー、`FK` は外部キー、`UK` は一意キーを表します。複数の列に `PK` が付いている場合は、その列の組が主キーです。`calendar_notes` は日付単位の注記を保存する独立したテーブルです。
+図中の `PK` は主キー、`FK` は外部キー、`UK` は一意キーを表します。複数の列に `PK` が付いている場合は、その列の組が主キーです。`calendar_notes` と `school_events` は日付単位の注記を保存する独立したテーブルです。
 
 ```mermaid
 erDiagram
@@ -157,6 +164,18 @@ erDiagram
     calendarNotes["calendar_notes"] {
         TEXT local_date PK
         TEXT label PK
+    }
+
+    schoolEvents["school_events"] {
+        TEXT local_date PK
+        TEXT event_type PK
+        TEXT source PK
+        TEXT title
+        TEXT description
+        INTEGER academic_year
+        TEXT source_url
+        TEXT created_at
+        TEXT updated_at
     }
 
     apiIdempotencyKeys["api_idempotency_keys"] {

@@ -15,9 +15,14 @@ JOIN activities AS a ON a.id = o.activity_id
 WHERE o.local_date BETWEEN ? AND ?
 ORDER BY o.local_date, o.starts_at, a.id, o.id
 """
+# 学校関係の予定（school_events）は category = 'school' の注記として合流させる。
 MONTH_NOTES_SQL = """
-SELECT local_date, label
+SELECT local_date, label, NULL AS category, NULL AS description
 FROM calendar_notes
+WHERE local_date BETWEEN ? AND ?
+UNION ALL
+SELECT local_date, title AS label, 'school' AS category, description
+FROM school_events
 WHERE local_date BETWEEN ? AND ?
 ORDER BY local_date, label
 """
@@ -106,7 +111,7 @@ async def list_month_activities(env: Any, month: str) -> dict[str, Any]:
     # YYYY-MM-DD の文字列比較なので、31日がない月でも月末まで正しく絞り込める。
     date_range = (f"{month}-01", f"{month}-31")
     activities = await env.DB.prepare(MONTH_ACTIVITIES_SQL).bind(*date_range).all()
-    notes = await env.DB.prepare(MONTH_NOTES_SQL).bind(*date_range).all()
+    notes = await env.DB.prepare(MONTH_NOTES_SQL).bind(*date_range, *date_range).all()
 
     items: dict[str, dict[str, Any]] = {}
     for row in activities["results"]:
@@ -117,5 +122,15 @@ async def list_month_activities(env: Any, month: str) -> dict[str, Any]:
         "month": month,
         "time_zone": "Asia/Tokyo",
         "items": list(items.values()),
-        "notes": [{"date": row["local_date"], "label": row["label"]} for row in notes["results"]],
+        "notes": [_note(row) for row in notes["results"]],
     }
+
+
+def _note(row: dict[str, Any]) -> dict[str, Any]:
+    # 既存の注記は date と label だけを返し、学校関係の予定にだけ category と description を付ける。
+    note = {"date": row["local_date"], "label": row["label"]}
+    if row["category"] is not None:
+        note["category"] = row["category"]
+        if row["description"] is not None:
+            note["description"] = row["description"]
+    return note

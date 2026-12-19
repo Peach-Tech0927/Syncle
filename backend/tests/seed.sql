@@ -28,3 +28,8 @@ INSERT INTO calendar_event_syncs (occurrence_id, status, google_event_id, event_
     ('occ_classroom', 'pending', 'google_classroom', NULL, 0),
     ('occ_multi_day_1', 'registered', 'google_multi_day_1', 'https://calendar.google.com/calendar/event?eid=day1', 1),
     ('occ_multi_day_2', 'registered', 'google_multi_day_2', 'https://calendar.google.com/calendar/event?eid=day2', 1);
+
+-- 学年暦から取り込んだ学校関係の予定（祝日授業日）。
+INSERT INTO school_events (local_date, event_type, title, description, academic_year, source, source_url) VALUES
+    ('2027-04-29', 'holiday_class', '祝日授業日', '昭和の日', 2027, 'seikei_calendar',
+     'https://www.seikei.ac.jp/university/pdf/koyomi.pdf');
