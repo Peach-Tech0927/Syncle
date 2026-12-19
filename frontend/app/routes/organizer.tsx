@@ -32,7 +32,7 @@ function OrganizerGate() {
   if (access === "checking" || access === "allowed") {
     return (
       <>
-        <Header showLogout={access === "allowed"} />
+        <Header organizer={access === "allowed"} showLogout={access === "allowed"} />
         {access === "allowed"
           ? <Outlet />
           : <main className="page-shell"><p role="status">運営権限を確認しています。</p></main>}
