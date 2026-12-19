@@ -120,6 +120,12 @@ class RegisterActivity(RootModel[
 class CalendarNote(BaseModel):
     date: date
     label: str
+    category: Literal["school"] | None = Field(
+        default=None, description="学校関係の予定なら `school`。通常の注記では省略する。",
+    )
+    description: str | None = Field(
+        default=None, description="学校関係の予定の補足（祝日授業日なら祝日名）。",
+    )
 
 
 class ActivityList(BaseModel):

@@ -133,6 +133,23 @@ GitHub の **Actions → CI** で最新の `main` の実行を開き、失敗し
 - D1 の移行途中で失敗しても、成功済みの SQL は残ります。再実行では適用済みのファイルを飛ばします。コードや SQL を修正する場合は `main` に反映し、新しい実行を確認します。適用済みの SQL は変更せず、新しいファイルを追加します。
 - `Check /check` または `Check /health/db` で失敗した時点では、すでに公開済みです。該当 URL と Worker のログを確認してください。自動ロールバックはありません。D1 の変更は公開前に適用されるため、直前の API でも動く形で追加します。
 
+## 学年暦の取り込み
+
+成蹊大学の学年暦 PDF（https://www.seikei.ac.jp/university/pdf/koyomi.pdf）から「祝日授業日」を抜き出し、D1 の `school_events` に学校関係の予定として登録します。月間一覧では「学校関係」の注記として表示されます。年度の学年暦が公開されたら、`backend/` で次の順に実行します。
+
+```sh
+# 差分の確認だけ（DB は書き換えない）
+uv run --script scripts/import_school_calendar.py --target production --dry-run
+# 本番の D1 に登録
+uv run --script scripts/import_school_calendar.py --target production
+```
+
+ローカルの D1 に試すときは `--target local` を指定します（必要なら `--persist-to` で Wrangler の状態ディレクトリを指定）。手元の PDF を読むには `--pdf <ファイル>` を使います。本番への書き込みには、デプロイと同じく Wrangler で Cloudflare にログインしているか、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` が必要です。
+
+- 年度は PDF の表題（「2026年度 学年暦」）から決め、1〜3月の日付は翌年として扱います。
+- PDF の取得失敗、年度不明、抽出0件、曜日の不一致、記載数と抽出件数の不一致のときは書き込まずに終了コード 1 で終わります。
+- 再実行しても重複せず、内容が変わった行だけを更新します。PDF から消えた日付は削除せず「削除候補」として表示します。ほかの年度や、取り込み元が違う手入力の行、`calendar_notes` の注記は変更しません。
+
 ## Cron Triggers と Web Push の設定
 
 - **Cron Triggers** は `backend/wrangler.jsonc` の `triggers.crons` で毎分実行します。日程調整ジョブを追加するときも同じスケジュール処理（`backend/src/scheduled.py`）から呼び出します。日程調整の締切は日本時間（`Asia/Tokyo`）で判定します。 [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
