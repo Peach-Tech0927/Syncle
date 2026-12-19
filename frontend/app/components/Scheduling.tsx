@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { mockCycle } from "../types/mocks/mockCycle";
 import { CandidateCalendar } from "./CandidateCalendar";
-import { monthFromNow, formatDateTime } from "../utils/month";
+import {
+  monthFromNow,
+  formatDateTime,
+  formatTime,
+  answerLabel,
+} from "../utils/month";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
@@ -60,7 +65,6 @@ export function Scheduling() {
       {mockCycle.target_month === month ? (
         <>
           <p>回答締め切り {formatDateTime(mockCycle.answer_deadline_at)}</p>
-
           {/* 親：この中の「左」と「右」が横に並ぶ */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "16px" }}>
             {/* 左 */}
@@ -109,16 +113,26 @@ export function Scheduling() {
                 onSelect={(id) => setAnswers({ ...answers, [id]: mode })}
               />
             </div>
-
             {/* 右 */}
             <div style={{ flex: "1 1 200px" }}>
+              <p>回答内容</p>
               <p>
                 {mockCycle.progress.submitted}/{mockCycle.progress.total}
                 人が回答済み
               </p>
-              <p>
-                自動調整期限 {formatDateTime(mockCycle.decision_deadline_at)}
-              </p>
+
+              {mockCycle.candidates.map((c) => (
+                <div
+                  key={c.id}
+                  style={{ display: "flex", justifyContent: "space-between" }}
+                >
+                  <p>
+                    {formatDateTime(c.starts_at)}〜{formatTime(c.ends_at)}
+                  </p>
+                  <p>{answerLabel(answers[c.id])}</p>
+                </div>
+              ))}
+
               <button onClick={markRestUnavailable}>
                 未回答を参加不可にする
               </button>
@@ -128,6 +142,7 @@ export function Scheduling() {
               >
                 回答を送信
               </button>
+              <p>全候補日に回答すると送信できます。</p>
             </div>
           </div>
         </>
