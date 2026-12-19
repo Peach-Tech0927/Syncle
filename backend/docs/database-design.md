@@ -28,7 +28,11 @@
 
 開催日は予定と別のテーブルに保存するため、複数日や月をまたぐイベントも同じ予定 ID で扱えます。月間一覧の `GET /api/activities` は日本時間でその月に開催日がある予定を1件ずつ返し、活動詳細の `GET /api/activities/{activity_id}` は予定の全開催日を返します。月間一覧の注記は `calendar_notes` から日付で取得します。
 
-共有カレンダーの登録状況は開催日ごと、通知ジョブは予定ごとに記録します。通知ジョブの状態は `pending`（待機中）、`sent`（送信済み）、`failed`（失敗）です。共有カレンダーへの連携対象外の予定は `google_calendar: null` となります。複数日にわたる予定では全開催日の登録に成功した時点で `registered` とし、最初の開催日へのリンクを返す案です。
+共有カレンダーの登録状況は開催日ごと、通知ジョブは予定ごとに記録します。通知ジョブの状態は `pending`（待機中）、`sent`（送信済み）、`failed`（失敗）です。
+
+掲載時に `register_google_calendar` が `true`（既定）の場合、時刻未定の終日予定を含む全開催日を `calendar_event_syncs` に一括で予約します。`false` の場合は予約を作らず、活動詳細には `google_calendar: null` を返します。すべての開催日が `registered` になると、最初の開催日へのリンクを返します。失敗が確定した日があれば `failed`、それ以外は `pending` です。
+
+Cron は `next_attempt_at` を迎えた予約を取得し、送信中は次の取得時刻を2分後に設定します。結果は取得時の `attempt_count` と一致する場合だけ保存します。中断時と再試行時には開催日 ID と同じ `google_event_id` で Google 側の登録状況を照合します。[4回目のマイグレーション](../migrations/0004_calendar_sync.sql)ではエラーの記録欄と索引を追加し、既存の行は変更しません。旧版で作成された `next_attempt_at` が NULL の予約は自動送信しません。
 
 受付開始と予定掲載の POST には `Idempotency-Key` を指定できます。運営メンバー、操作、キーの組でリクエストのハッシュと最初の成功時の応答を保存する設計です。同じキーと内容の再送には保存した応答を返し、内容が異なる場合は `409` と `idempotency_key_reused` を返します。
 
@@ -171,6 +175,7 @@ erDiagram
         TEXT event_url "NULL 可"
         INTEGER attempt_count
         TEXT next_attempt_at "NULL 可"
+        TEXT last_error "NULL 可"
     }
 
     activityNotificationJobs["activity_notification_jobs"] {
@@ -203,6 +208,7 @@ erDiagram
 | `activity_occurrences(local_date, activity_id)` | 開催日の範囲で月間一覧を検索 |
 | `activity_occurrences(activity_id, local_date)` | 活動詳細で予定ごとの開催日を取得 |
 | `scheduling_response_choices(cycle_id, candidate_id)` | 調整回の候補日ごとに参加可能人数を集計 |
+| `calendar_event_syncs(status, next_attempt_at, occurrence_id)` | 共有カレンダーへの登録時刻を迎えた開催日を取得 |
 
 ローカル D1 に適用する場合は `backend/` で次のコマンドを実行します。開発環境の準備はルートの README に記載しています。 [README](../../README.md)
 
@@ -213,4 +219,3 @@ uv run --locked pywrangler d1 migrations apply circle-battle-team-a-db --local
 ## 仕様案で未確定の項目
 
 - 候補日を掲載対象とする参加可能人数の条件と、締切時点の未回答者の扱い。
-- 時刻が未定の開催日を共有カレンダーに終日予定として登録するかどうか。
