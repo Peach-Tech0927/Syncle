@@ -35,6 +35,9 @@ class Statement:
     async def all(self):
         return {"results": [dict(row) for row in self.execute()]}
 
+    async def run(self):
+        self.execute()
+
 
 class Database:
     def __init__(self):

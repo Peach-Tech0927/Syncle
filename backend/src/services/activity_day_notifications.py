@@ -66,6 +66,20 @@ async def todays_activities(env: Any, today: date) -> list[tuple[dict[str, Any],
     ]
 
 
+async def cancel_deleted_activity_notices(env: Any, local_date: date) -> None:
+    """その日の当日案内のうち、予定が削除された未送信の予約を取り消す。
+
+    予定の削除は未送信の案内を同じバッチで取り消す。この関数は、削除より前に予定を取得した
+    Cron が削除の後に予約した場合に備えて、予約の後に呼び出す。
+    """
+    suffix = f":day_of:{local_date.isoformat()}"
+    await env.DB.prepare("""
+        DELETE FROM discord_notifications
+        WHERE id LIKE 'activity:%' AND substr(id, -length(?1)) = ?1 AND status = 'pending'
+          AND NOT EXISTS (SELECT 1 FROM activities AS a WHERE 'activity:' || a.id || ?1 = discord_notifications.id)
+    """).bind(suffix).run()
+
+
 async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None = None) -> int:
     """日本時間10時から CATCH_UP の間なら、当日の対面活動の案内を予約する。
 
@@ -86,4 +100,5 @@ async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None =
         except ValueError as exc:
             # 1件の不備（本文が長すぎるなど）で他の活動の案内を止めない。
             print(f"discord: 当日案内 {item['id']} を予約できませんでした: {exc}")
+    await cancel_deleted_activity_notices(env, current.date())
     return created
