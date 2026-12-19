@@ -3,21 +3,27 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+env:
+  WRANGLER_SEND_METRICS: 'false'
+  WRANGLER_VERSION: '4.172.1'
+
 jobs:
   tests:
     name: Build and integration tests
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # 複数コミットをまとめて push した場合も更新前のスキーマと比較する。
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -43,7 +49,9 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: uv sync --locked
+        run: |
+          uv sync --locked
+          npm install --no-save --package-lock=false "wrangler@$WRANGLER_VERSION"
 
       - name: Run backend tests
         working-directory: backend
@@ -52,7 +60,7 @@ jobs:
       - name: Check local D1 migrations
         working-directory: backend
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || (github.event.created && github.sha) || github.event.before }}
         run: uv run --locked python scripts/check_d1_migrations.py "$BASE_SHA"
 
       - name: Install Chromium
@@ -62,3 +70,100 @@ jobs:
       - name: Check Worker, API, Swagger UI and PWA
         working-directory: frontend
         run: npm run test:integration
+
+      - name: Upload tested frontend
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-${{ github.sha }}
+          path: frontend/build/client
+          if-no-files-found: error
+          overwrite: true
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      PRODUCTION_URL: https://circle-battle-team-a.peach-tech.dev
+    # テストの完了順は push 順と異なる。実行中の移行を中断せず、待機中の新版も残す。
+    concurrency:
+      group: circle-battle-team-a-production
+      queue: max
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-${{ github.sha }}
+          path: frontend/build/client
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.12'
+          python-version: '3.14'
+          enable-cache: false
+
+      - name: Prepare Python Worker and static assets
+        run: |
+          test -s ../frontend/build/client/index.html
+          uv sync --locked
+          npm install --no-save --package-lock=false "wrangler@$WRANGLER_VERSION"
+          uv run --locked pywrangler deploy --env production --keep-vars --dry-run
+
+      - name: Check current main before changing production
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not determine the current main commit"
+            exit 1
+          fi
+          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping outdated commit $GITHUB_SHA (main is $main_sha)"
+          fi
+
+      - name: Apply production D1 migrations
+        id: migrate
+        if: steps.head.outputs.current == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+          uv run --locked pywrangler d1 migrations apply DB --env production --remote
+
+      - name: Deploy Python Worker and static assets
+        id: publish
+        if: steps.migrate.outcome == 'success'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: uv run --locked pywrangler deploy --env production --keep-vars
+
+      - name: Check /check
+        if: steps.publish.outcome == 'success'
+        run: uv run --locked python scripts/check_deployment.py "$PRODUCTION_URL" /check
+
+      - name: Check /health/db
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        run: uv run --locked python scripts/check_deployment.py "$PRODUCTION_URL" /health/db

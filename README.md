@@ -82,7 +82,7 @@ VITE_ACCESS_ORIGIN=https://circle-battle-team-a.peach-tech.dev npm run dev -- --
 
 [ローカルの日程登録](http://127.0.0.1:5173/register) を開き、「Cloudflare Access でログイン」を選択します。認証後は [本番の日程登録](https://circle-battle-team-a.peach-tech.dev/register) に移動します。Cookie は本番ホストでのみ扱います。ここから登録や回答を行うと本番の D1 が更新されます。`VITE_ACCESS_ORIGIN` は開発サーバーでのみ使用します。
 
-本番への再デプロイは、リポジトリのルートで `(cd frontend && npm run build)`、続いて `(cd backend && uv run --locked pywrangler deploy --env production --keep-vars)` を実行します。Access アプリケーションを作り直した場合は、先に `env.production.vars` の発行者と Audience タグを更新します。
+Access アプリケーションを作り直した場合は、`backend/wrangler.jsonc` の `env.production.vars` で発行者と Audience タグを更新し、[本番への自動デプロイ](#本番への自動デプロイ)で反映します。
 
 ブラウザーの認証は `CF_Authorization` Cookie を使います。Worker は Access が付けた `Cf-Access-Jwt-Assertion` を受け取り、設定した発行者の `/cdn-cgi/access/certs` の公開鍵で RS256 署名を検証します。発行者、対象アプリ、有効期限、メールアドレスも確認します。ローカルで Access を経由せずに `GET /api/me` を呼ぶと、Cookie やメールのヘッダーがあっても `401` になります。
 
@@ -92,18 +92,46 @@ VITE_ACCESS_ORIGIN=https://circle-battle-team-a.peach-tech.dev npm run dev -- --
 
 認証のテストでは、JWT を Node.js の Web Crypto で生成した一時鍵で署名します。実際の Access との通信はテストの対象外です。
 
-## マージ前の CI
+## CI での検証
 
-`main` 宛ての PR では、フロントエンドの型チェックとビルド、バックエンドの pytest を実行し、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA を確認します。手元で同じテストを実行する手順です。
+`main` 宛ての PR と `main` への push では、フロントエンドの型チェックとビルド、バックエンドの pytest を実行し、ローカル Worker と D1 を使って API、OpenAPI、マイグレーション、Swagger UI、PWA、公開後の疎通確認スクリプトを検証します。手元で同じテストを実行する手順です。
 
 ```sh
 (cd frontend && npm ci && npm run typecheck && npm run build && npx playwright install chromium)
+(cd backend && npm install --no-save --package-lock=false wrangler@4.172.1)
 (cd backend && uv sync --locked && uv run --locked pytest)
 (cd backend && uv run --locked python scripts/check_d1_migrations.py origin/main)
 (cd frontend && npm run test:integration)
 ```
 
 マイグレーションテストは毎回空のローカル D1 を作ります。比較先にマイグレーションがある場合は、そのスキーマにデータを保存してから更新し、データが残ることも検証します。Playwright は空のローカル D1 にマイグレーションと `backend/tests/seed.sql` を適用し、`127.0.0.1:8788` でテスト用の Worker を起動します。
+
+## 本番への自動デプロイ
+
+PR のマージを含む `main` への push で、[CI](.github/workflows/ci.yml) のテストがすべて通ると `Deploy to Cloudflare` が始まります。PR の検証や他のブランチへの push では本番を変更しません。
+
+### 初期設定
+
+1. Cloudflare で既存の Worker `circle-battle-team-a`、カスタムドメイン `circle-battle-team-a.peach-tech.dev`、D1 `circle-battle-team-a-db` が [本番設定](backend/wrangler.jsonc) の `env.production` と一致することを確認します。Access のポリシーは上記の手順で設定します。
+2. 対象アカウントでデプロイ専用の API トークンを作成します。[対象 Worker の Editor](https://developers.cloudflare.com/workers/authorization/workers/) と、マイグレーション用の [D1 の編集権限](https://developers.cloudflare.com/d1/best-practices/import-export-data/)（Account → D1 → Edit）を付与します。既存ドメインの紐付けを変えない運用では、DNS や Access の編集権限は不要です。
+3. GitHub の **Settings → Environments** で [環境](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `production` を作ります。**Deployment branches and tags** で **Selected branches and tags** を選び、許可する Branch に `main` だけを追加します。
+4. その環境の **Environment secrets** に `CLOUDFLARE_ACCOUNT_ID`（アカウント ID）と `CLOUDFLARE_API_TOKEN`（手順 2 のトークン）を登録します。値はリポジトリに書かず、ログにも出力しません。ワークフローでは D1 更新と Worker 公開のステップだけに渡します。
+
+### 公開の流れ
+
+1. テストに使った `frontend/build/client` を同じ実行の成果物から取得し、同じコミットの Python API と一緒に Wrangler の dry run で確認します。
+2. [本番ジョブを直列に実行](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)し、D1 更新の直前に対象コミットが `main` の先頭かを確認します。古い実行は本番を変更せずに終了します。移行中に次の push があっても、進行中の処理は中断しません。
+3. `backend/` で `uv run --locked pywrangler d1 migrations apply DB --env production --remote` を実行します。[未適用の SQL だけ](https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply)が対象で、未適用分がなければそのまま公開に進みます。失敗すると公開は止まります。
+4. `uv run --locked pywrangler deploy --env production --keep-vars` で API と静的ファイルを同時に公開します。Access の発行者と Audience、D1 の接続先、毎分の Cron は Wrangler 設定を使い、Cloudflare 上で追加した変数も維持します。
+5. [活動一覧](https://circle-battle-team-a.peach-tech.dev/check) がテスト済みの JavaScript を参照する HTML を返すことと、[D1 のヘルスチェック](https://circle-battle-team-a.peach-tech.dev/health/db) が `{"status":"ok"}` を返すことを個別に確認します。どちらも HTTP 200 が必要です。
+
+### 失敗時の再実行
+
+GitHub の **Actions → CI** で最新の `main` の実行を開き、失敗したステップを確認します。
+
+- 一時的な通信障害や Secrets の設定ミスは、原因を解消してから [Re-run failed jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) を選びます。ビルド成果物が期限切れなら **Re-run all jobs** を選びます。
+- D1 の移行途中で失敗しても、成功済みの SQL は残ります。再実行では適用済みのファイルを飛ばします。コードや SQL を修正する場合は `main` に反映し、新しい実行を確認します。適用済みの SQL は変更せず、新しいファイルを追加します。
+- `Check /check` または `Check /health/db` で失敗した時点では、すでに公開済みです。該当 URL と Worker のログを確認してください。自動ロールバックはありません。D1 の変更は公開前に適用されるため、直前の API でも動く形で追加します。
 
 ## Cron Triggers と Web Push の設定
 
