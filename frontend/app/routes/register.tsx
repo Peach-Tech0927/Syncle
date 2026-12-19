@@ -4,7 +4,6 @@ import { TButton, TIcon } from "tokiwagi-ui/react";
 import { ActivityRegistration } from "../components/registration/ActivityRegistration";
 import { CandidateList, type CandidateListState } from "../components/registration/CandidateList";
 import { EventRegistration } from "../components/registration/EventRegistration";
-import { OrganizerRegistrationGate } from "../components/registration/OrganizerRegistrationGate";
 import {
   candidateKey, listRegistrationCandidates, registrationDate, RegistrationError,
   type RegistrationCandidate,
@@ -218,9 +217,7 @@ export default function Register() {
         <h1 id="register-title">日程を登録する</h1>
         <span className="register-badge"><TIcon name="lock" size={16} aria-hidden="true" />運営向け</span>
       </div>
-      <OrganizerRegistrationGate>
-        <RegistrationPanels />
-      </OrganizerRegistrationGate>
+      <RegistrationPanels />
     </main>
   );
 }

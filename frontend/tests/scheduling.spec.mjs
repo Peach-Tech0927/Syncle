@@ -175,10 +175,15 @@ for (const [device, viewport] of [
 }
 
 test("a direct cycle link displays aggregation status and forwards the confirmed month to registration", async ({ page }) => {
-  await mockOrganizer(page);
+  await page.route("**/api/me", (route) => route.fulfill({ status: 401 }), { times: 1 });
   let cycle = cycleFixture({ status: "processing" });
   await page.route(`**/api/scheduling/${cycleId}`, (route) => route.fulfill({ json: { cycle } }));
   await page.goto(`/adjust?cycle=${cycleId}`);
+  const login = page.getByRole("link", { name: /Cloudflare Access/ });
+  await expect(login).toHaveAttribute("href", `/adjust?cycle=${cycleId}`);
+  await mockOrganizer(page);
+  await login.click();
+  await expect(page).toHaveURL(`/adjust?cycle=${cycleId}`);
   await expect(page.getByRole("combobox", { name: "対象月" })).toHaveValue(month);
   const registration = page.getByRole("link", { name: "教室を登録" });
   await expect(page.getByText("集計中", { exact: true })).toBeVisible();
@@ -210,7 +215,7 @@ test("the organizer gate preserves direct links and blocks users without schedul
   await expect(page.getByRole("combobox", { name: "対象月" })).toHaveCount(0);
 
   authenticated = true;
-  await page.reload();
+  await page.getByRole("link", { name: /ログイン/ }).click();
   await expect(page.getByText(/権限がありません/)).toBeVisible();
   await expect(page.getByRole("combobox", { name: "対象月" })).toHaveCount(0);
 });
