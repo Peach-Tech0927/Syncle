@@ -1,9 +1,10 @@
 """Cron Triggers から呼び出す定期処理。"""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from discord_client import DiscordClient
+from services.activity_attendance import add_pending_reactions, is_tally_time, tally_attendance
 from services.activity_day_notifications import enqueue_day_of_activity_notifications
 from services.discord_notifications import dispatch_due_notifications
 from services.scheduling_aggregation import aggregate_due_cycles
@@ -29,6 +30,17 @@ async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
             print(f"discord: 当日案内を {created} 件予約しました")
     except Exception as exc:  # noqa: BLE001 - 予約に失敗しても予約済みの通知は送信する
         print(f"discord: 当日案内を予約できませんでした: {exc}")
-    counts = await dispatch_due_notifications(env.DB, DiscordClient(token))
+    client = DiscordClient(token)
+    counts = await dispatch_due_notifications(env.DB, client)
     if any(counts.values()):
         print(f"discord: {counts}")
+    try:
+        # 同じ実行で投稿した当日案内にも、続けてリアクションを付ける。
+        await add_pending_reactions(env.DB, client, datetime.now(UTC))
+    except Exception as exc:  # noqa: BLE001 - 付与できなくても集計は続ける
+        print(f"discord: 出欠のリアクションを付けられませんでした: {exc}")
+    if is_tally_time(scheduled_at):
+        try:
+            await tally_attendance(env.DB, client, scheduled_at)
+        except Exception as exc:  # noqa: BLE001
+            print(f"discord: 出欠を集計できませんでした: {exc}")

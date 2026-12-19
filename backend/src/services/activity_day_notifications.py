@@ -4,6 +4,7 @@
 通知 ID は活動と開催日から決まるため、何度呼び出しても同じ活動・開催日の通知は1件だけになる。
 10時ちょうどの実行が失敗しても、時間内の後の実行で予約できる。
 予約した通知は dispatch_due_notifications が投稿し、失敗時は再送する。
+出欠のリアクションと集計は services.activity_attendance が行う。
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -11,7 +12,8 @@ from typing import Any
 
 import store
 from schemas import JST
-from services.discord_notifications import enqueue_notification
+from services.activity_attendance import GUIDE, check_length, register_poll
+from services.discord_notifications import enqueue_notification, notification_ref
 
 NOTIFY_TIME = time(10, 0)
 # 10時の実行が動かなかった場合に、後の実行で予約できる時間。
@@ -49,6 +51,7 @@ def message_payload(item: dict[str, Any], occurrence: dict[str, Any]) -> dict[st
         f"活動名: {item['title']}",
         f"時刻: {_time_range(occurrence['starts_at'], occurrence['ends_at'])}",
         f"会場: {_venue(item['location'])}",
+        GUIDE,
     ]
     return {"content": "\n".join(lines)}
 
@@ -77,12 +80,14 @@ async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None =
         return 0
     created = 0
     for item, occurrence in await todays_activities(env, current.date()):
+        key = notification_id(item["id"], occurrence["date"])
+        payload = message_payload(item, occurrence)
         try:
-            if await enqueue_notification(
-                env, notification_id(item["id"], occurrence["date"]),
-                message_payload(item, occurrence), send_at,
-            ):
+            check_length(payload["content"], notification_ref(key))
+            if await enqueue_notification(env, key, payload, send_at):
                 created += 1
+            # 予約済みの通知にも登録する（登録済みなら何もしない）。
+            await register_poll(env.DB, key, current.date(), send_at)
         except ValueError as exc:
             # 1件の不備（本文が長すぎるなど）で他の活動の案内を止めない。
             print(f"discord: 当日案内 {item['id']} を予約できませんでした: {exc}")
