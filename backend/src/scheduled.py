@@ -7,6 +7,7 @@ from discord_client import DiscordClient
 from services.activity_day_notifications import enqueue_day_of_activity_notifications
 from services.discord_notifications import dispatch_due_notifications
 from services.scheduling_aggregation import aggregate_due_cycles
+from services.scheduling_open_notifications import skip_closed_cycle_notices
 
 
 async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
@@ -21,6 +22,15 @@ async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
     if not isinstance(token, str) or not token:
         # トークン未設定の環境（ローカルや CI）では送信せず、予約を残す。
         print("discord: DISCORD_BOT_TOKEN が未設定のため送信を省略しました")
+        return
+    try:
+        # 受付開始の通知は、送信時点で受付中かつ締切前の回だけ投稿する。送信処理より先に対象外を外す。
+        skipped = await skip_closed_cycle_notices(env.DB)
+        if skipped:
+            print(f"discord: 受付が終了した回の通知 {skipped} 件を送信対象外にしました")
+    except Exception as exc:  # noqa: BLE001
+        # 対象外の通知を投稿しないよう、この回の送信を見送って次の実行で再び確かめる。
+        print(f"discord: 受付開始の通知を確認できなかったため送信を見送りました: {exc}")
         return
     try:
         # 同じ実行の中で投稿できるよう、送信より先に予約する。

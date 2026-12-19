@@ -9,7 +9,7 @@ from planned_api import (
     UNAUTHORIZED, VALIDATION_ERROR, response,
 )
 from schemas import ApiError, CycleEnvelope, CycleList, CycleSetup, Month, OpenCycle, SchedulingMonth
-from services import scheduling
+from services import scheduling, scheduling_open_notifications
 
 router = APIRouter(tags=["日程調整"])
 PATH = "/api/scheduling"
@@ -96,6 +96,8 @@ async def get_scheduling_setup(
         "確認画面で受付開始を確定すると、対象月・候補日時・回答対象者を一括登録する。"
         "回答対象者は、受付開始時点で日程調整の権限を持つ運営メンバー全員。"
         "タイトルと両方の締切はサーバーが設定し、受付中の候補日時は固定する。"
+        "登録と同時に、回答画面のリンクと締切を日本時間12時に Discord へ投稿する通知を予約する"
+        "（12時を過ぎて開始した場合は翌日12時）。"
     ),
     operation_id=scheduling.OPEN_OPERATION,
     status_code=201,
@@ -127,4 +129,7 @@ async def open_scheduling_cycle(
     )] = None,
     organizer: Organizer = Depends(require_scheduling_organizer),
 ) -> CycleEnvelope:
-    return await scheduling.open_cycle(request.scope["env"].DB, organizer.id, body, idempotency_key)
+    env = request.scope["env"]
+    return await scheduling.open_cycle(
+        env.DB, organizer.id, body, idempotency_key, scheduling_open_notifications.settings(env),
+    )
