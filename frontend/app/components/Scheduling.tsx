@@ -94,7 +94,12 @@ export function Scheduling() {
           >
             回答を送信
           </button>
-          <CandidateCalendar year={calendarYear} month={calendarMonth} />
+          <CandidateCalendar
+            year={calendarYear}
+            month={calendarMonth}
+            candidates={mockCycle.candidates}
+            answers={answers}
+          />
         </>
       ) : (
         <p>受付準備（仮）</p>
