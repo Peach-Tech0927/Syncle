@@ -4,7 +4,7 @@ import "tokiwagi-ui/button.css";
 import { monthLabel, type DraftCandidate } from "./scheduling";
 import "./CandidateEditor.css";
 
-const weekdays = ["月", "火", "水", "木", "金", "土", "日"];
+const weekdays = ["月", "火", "水", "木", "金"];
 const dateLabel = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo",
   month: "long",
