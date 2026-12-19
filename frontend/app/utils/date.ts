@@ -1,4 +1,5 @@
 const youbi = ["日", "月", "火", "水", "木", "金", "土"];
+const weekdays = ["月", "火", "水", "木", "金"];
 
 export function calendarDate(year: number, month: number, day: number) {
   const date = new Date(0);
@@ -33,9 +34,35 @@ export function eventDateLabels(dates: string[]) {
   if (!first) return [];
   const last = remaining.at(-1);
   const [year, month, day] = first.split("-").map(Number);
-  if (last && remaining.every((date, index) => date === localDateKey(calendarDate(year, month, day + index + 1)))) {
-    const end = first.slice(0, 7) === last.slice(0, 7) ? makeDay(last) : makeDate(last);
+  if (
+    last &&
+    remaining.every(
+      (date, index) =>
+        date === localDateKey(calendarDate(year, month, day + index + 1)),
+    )
+  ) {
+    const end =
+      first.slice(0, 7) === last.slice(0, 7) ? makeDay(last) : makeDate(last);
     return [makeDate(first), `〜${end}`];
   }
   return [first, ...remaining].map(makeDate);
+}
+
+export function makeWeekdayWeeks(
+  year: number,
+  month: number,
+): (string | null)[][] {
+  const firstWeekday = calendarDate(year, month, 1).getDay();
+  const lastDay = calendarDate(year, month + 1, 0).getDate();
+  const weeks = Array.from(
+    { length: Math.ceil((firstWeekday + lastDay) / 7) },
+    (_, week) =>
+      weekdays.map((_, weekday) => {
+        const day = week * 7 + weekday + 2 - firstWeekday;
+        return day >= 1 && day <= lastDay
+          ? localDateKey(calendarDate(year, month, day))
+          : null;
+      }),
+  ).filter((week) => week.some((date) => date !== null));
+  return weeks;
 }
