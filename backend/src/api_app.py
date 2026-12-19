@@ -11,7 +11,7 @@ from errors import (
 from routers import me, registration, scheduling, scheduling_detail, scheduling_response
 
 app = FastAPI(
-    title="対面活動自動化 bot",
+    title="Syncle",
     description="「仕様案」と表示された操作は API の設計資料です。それ以外の操作は実行できます。",
 )
 app.add_exception_handler(RequestValidationError, handle_validation_error)

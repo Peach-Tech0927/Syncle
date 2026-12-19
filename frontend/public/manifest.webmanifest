@@ -1,12 +1,16 @@
 {
   "id": "/",
-  "name": "対面活動自動化 bot",
-  "short_name": "対面活動",
+  "name": "Syncle",
+  "short_name": "Syncle",
+  "description": "対面活動の日程調整と Discord への通知を自動化するサークル運営アプリです。",
   "lang": "ja",
   "start_url": "/",
   "display": "standalone",
+  "background_color": "#211e4d",
+  "theme_color": "#211e4d",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

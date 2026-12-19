@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
 
 const require = createRequire(import.meta.url);
-const appName = "対面活動自動化 bot";
+const appName = "Syncle";
 
 test("activity list navigates by month and returns from activity detail in the SPA", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2027-02-19T12:00:00+09:00"));

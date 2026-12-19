@@ -1,6 +1,6 @@
-# 対面活動自動化 bot
+# Syncle
 
-運営メンバー間の対面活動の日程調整と通知を自動化するためのモノレポです。React Router のビルド成果物を Workers Static Assets で配信し、FastAPI を Python Workers 上で動かします。データベースは Cloudflare D1 です。
+運営メンバー間の対面活動の日程調整と通知を自動化するアプリ「Syncle」のモノレポです。React Router のビルド成果物を Workers Static Assets で配信し、FastAPI を Python Workers 上で動かします。データベースは Cloudflare D1 です。
 
 ## 開発に必要なもの
 
@@ -25,7 +25,7 @@ uv run --locked pywrangler dev --local
 
 | URL | 確認内容 |
 | --- | --- |
-| `http://127.0.0.1:8787/` | 「対面活動自動化 bot」の初期画面が表示される |
+| `http://127.0.0.1:8787/` | 「Syncle」の初期画面が表示される |
 | `http://127.0.0.1:8787/docs` | Swagger UI で API の仕様案を確認し、実装済みの API を試せる |
 | `http://127.0.0.1:8787/openapi.json` | OpenAPI 仕様を取得できる |
 | `http://127.0.0.1:8787/health` | API が `{"status":"ok"}` を返す |

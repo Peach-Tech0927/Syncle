@@ -51,7 +51,7 @@ export function Header({ organizer = false, showLogout = false, showLogin = fals
             ? <img src="/scheduling-icons/calendar-check.svg" alt="" width={24} height={24} />
             : <TIcon name="calendar-check" size={20} />}
         </span>
-        <span>対面活動 bot</span>
+        <span>Syncle</span>
       </THeaderSection>
       {showLogout && (
         <THeaderSection position="right" className="app-logout-row">
