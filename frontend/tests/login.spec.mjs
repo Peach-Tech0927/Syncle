@@ -73,6 +73,20 @@ test("an expired session closes the organizer view and preserves the cycle link"
   await expect(page.getByRole("combobox")).toHaveCount(0);
 });
 
+for (const [label, response] of [["logged out", { status: 401 }], ["unverifiable", { status: 500 }]]) {
+  test(`${label} visitors see only the activity list in the menu`, async ({ page }) => {
+    await page.route("**/api/me", (route) => route.fulfill(response));
+    const verification = page.waitForResponse("**/api/me");
+    await page.goto("/check");
+    await verification;
+    const menu = page.getByRole("navigation", { name: "画面メニュー" });
+    await expect(menu.getByRole("link", { name: "活動一覧" })).toBeVisible();
+    await expect(menu.getByRole("link")).toHaveCount(1);
+    await page.getByRole("banner").getByRole("link", { name: "ログイン", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
+  });
+}
+
 test("login never navigates to an arbitrary return URL", async ({ page }) => {
   for (const returnTo of ["https://example.com", "//example.com", "/register/../other", "/login"]) {
     await page.goto("/login?" + new URLSearchParams({ returnTo }));
@@ -109,7 +123,8 @@ for (const width of [390, 1280]) {
     await page.goto("/check");
     await expect(page.getByRole("link", { name: "日程登録" })).toBeVisible();
     await expect(logout).toHaveCount(0);
-    expect(checks).toBe(0);
+    await expect(page.getByRole("link", { name: "ログイン", exact: true })).toHaveCount(0);
+    expect(checks).toBe(1);
     await page.getByRole("link", { name: "日程登録" }).click();
     await page.getByRole("tab", { name: "イベント" }).click();
     const title = page.getByLabel("イベント名");
@@ -132,7 +147,7 @@ for (const width of [390, 1280]) {
     await expect(dialog).toBeHidden();
     await expect(title).toHaveValue("冬の交流会");
     expect(logouts).toEqual([]);
-    expect(checks).toBe(1);
+    expect(checks).toBe(2);
 
     await logout.click();
     await dialog.getByRole("button", { name: "ログアウトする" }).click();
@@ -143,7 +158,7 @@ for (const width of [390, 1280]) {
       navigation: true,
     }]);
     await expect(logout).toHaveCount(0);
-    expect(checks).toBe(2);
+    expect(checks).toBe(4);
     await page.goBack();
     await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
     await expect(title).toHaveCount(0);
@@ -152,9 +167,9 @@ for (const width of [390, 1280]) {
     await page.getByRole("link", { name: "活動一覧に戻る" }).click();
     await expect(page.getByRole("heading", { name: /年.*月/ }).first()).toBeVisible();
     await expect(page.getByText("ログアウトしました")).toHaveCount(0);
-    await page.getByRole("link", { name: "日程調整" }).click();
-    await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
-    expect(checks).toBe(4);
+    await expect(page.getByRole("link", { name: "活動一覧" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "日程登録" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "日程調整" })).toHaveCount(0);
   });
 }
 
