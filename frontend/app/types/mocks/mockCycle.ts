@@ -10,21 +10,22 @@ export const mockCycle: Cycle = {
   decision_deadline_at: "2026-12-20T23:59:59+09:00",
   candidates: [
     {
-      id: "cand_16",
-      starts_at: "2027-01-16T14:00:00+09:00",
-      ends_at: "2027-01-16T16:00:00+09:00",
+      id: "cand_13",
+      starts_at: "2027-01-13T14:00:00+09:00",
+      ends_at: "2027-01-13T16:00:00+09:00",
     },
     {
-      id: "cand_23",
-      starts_at: "2027-01-23T14:00:00+09:00",
-      ends_at: "2027-01-23T16:00:00+09:00",
+      id: "cand_15",
+      starts_at: "2027-01-15T14:00:00+09:00",
+      ends_at: "2027-01-15T16:00:00+09:00",
     },
     {
-      id: "cand_24",
-      starts_at: "2027-01-24T14:00:00+09:00",
-      ends_at: "2027-01-24T16:00:00+09:00",
+      id: "cand_20",
+      starts_at: "2027-01-20T14:00:00+09:00",
+      ends_at: "2027-01-20T16:00:00+09:00",
     },
   ],
+
   progress: { submitted: 0, total: 5 },
   my_response: null,
 };
