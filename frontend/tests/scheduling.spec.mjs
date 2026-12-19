@@ -101,7 +101,8 @@ for (const [device, viewport] of [
     await expect(selectedMonth).toHaveValue(month);
     const schedule = page.getByRole("region", { name: "受付スケジュール" });
     await expect(schedule).toContainText(/12月19日.*23:59/);
-    await expect(schedule).toContainText(/12月20日.*23:59/);
+    await expect(schedule).not.toContainText(/12月20日.*23:59/);
+    await expect(schedule).not.toContainText("自動調整期限");
 
     await selectedMonth.selectOption("2027-02");
     await expect(page).toHaveURL(/month=2027-02$/);
