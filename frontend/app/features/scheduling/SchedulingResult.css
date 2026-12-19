@@ -1,0 +1,42 @@
+.scheduling-card.scheduling-result {
+  display: grid;
+  gap: 8px;
+}
+
+.scheduling-result-details {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 10px;
+  background: var(--tkw-color-neutral-50);
+}
+
+.scheduling-result-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--tkw-color-semantic-warning-subtle);
+  color: var(--tkw-color-semantic-warning-on-subtle);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scheduling-result-state[data-confirmed="true"] {
+  background: var(--tkw-color-semantic-success-subtle);
+  color: var(--tkw-color-semantic-success-on-subtle);
+}
+
+.scheduling-result-dates {
+  margin: 0;
+  padding-inline-start: 1.25em;
+}
+
+.scheduling-result-register {
+  margin-block-start: 2px;
+  box-shadow: none;
+}

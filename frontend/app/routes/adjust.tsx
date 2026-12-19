@@ -1,3 +1,10 @@
+import OrganizerGate from "../features/scheduling/OrganizerGate";
+import SchedulingPage from "../features/scheduling/SchedulingPage";
+
 export default function Adjust() {
-  return <h1>予定を調整する</h1>;
+  return (
+    <OrganizerGate>
+      <SchedulingPage />
+    </OrganizerGate>
+  );
 }
