@@ -10,7 +10,7 @@ from unittest import mock
 import scheduled
 from discord_client import MAX_CONTENT_LENGTH, DiscordClient, Done, Posted, Rejected, Retryable
 from services.activity_attendance import (
-    ABSENT, ATTENDING, ELLIPSIS, GUIDE, add_pending_reactions, count_reactions, edited_content, tallied_content,
+    ABSENT, ATTENDING, ELLIPSIS, GUIDE, add_pending_reactions, count_reactions, edited_content, shorten_title, tallied_content,
     tally_attendance,
 )
 from services.activity_day_notifications import (
@@ -226,11 +226,19 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         await self.post(discord)
         with self.db.connection:
             self.db.connection.execute("DELETE FROM activity_attendance_polls")
-            payload = json.loads(self.db.connection.execute(
-                "SELECT payload_json FROM discord_notifications WHERE id = ?", (KEY,)).fetchone()[0])
-            payload["content"] = payload["content"].replace(f"\n{GUIDE}", "")
-            self.db.connection.execute(
-                "UPDATE discord_notifications SET payload_json = ? WHERE id = ?", (json.dumps(payload), KEY))
+            for key, payload_json in self.db.connection.execute(
+                    "SELECT id, payload_json FROM discord_notifications").fetchall():
+                payload = json.loads(payload_json)
+                # 旧版は案内文を付けず、活動名も省略しない。
+                payload["content"] = payload["content"].replace(f"\n{GUIDE}", "")
+                title = self.db.connection.execute(
+                    "SELECT title FROM activities WHERE id = ?", (key.split(":")[1],)).fetchone()
+                if title:
+                    payload["content"] = "\n".join(
+                        f"活動名: {title[0]}" if line.startswith("活動名: ") else line
+                        for line in payload["content"].split("\n"))
+                self.db.connection.execute(
+                    "UPDATE discord_notifications SET payload_json = ? WHERE id = ?", (json.dumps(payload), key))
 
     async def test_notice_posted_before_rollout_is_registered_and_tallied(self):
         discord = FakeDiscord()
@@ -250,26 +258,32 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         await register_posted_polls(self.db, later + timedelta(minutes=1))
         self.assertIsNotNone(self.poll()["reactions_added_at"])
 
-    async def test_long_notice_posted_before_rollout_fits_discord_limit(self):
+    async def test_long_notice_posted_before_rollout_keeps_time_and_venue(self):
+        # 旧版で、活動名「あ」1,919文字・識別子を含めて1,990文字の案内を投稿していた状態にする。
+        self.db.add("act_a2", title="あ" * 1919)
+        key = notification_id("act_a2", "2027-02-20")
         discord = FakeDiscord()
         await self.legacy_post(discord)
-        ref = notification_ref(KEY)
-        # 旧版で、識別子の行を含めて1,990文字の案内を投稿していた状態にする。
-        long_content = "活動名: " + "あ" * (1990 - len(f"活動名: \n-# 通知 {ref}"))
-        with self.db.connection:
-            self.db.connection.execute("UPDATE discord_notifications SET payload_json = ? WHERE id = ?",
-                                       (json.dumps({"content": long_content}), KEY))
+        legacy = json.loads(self.db.connection.execute(
+            "SELECT payload_json FROM discord_notifications WHERE id = ?", (key,)).fetchone()[0])["content"]
+        ref = notification_ref(key)
+        self.assertEqual(len(f"{legacy}\n-# 通知 {ref}"), 1990)
+        message_id = self.db.connection.execute(
+            "SELECT discord_message_id FROM discord_notifications WHERE id = ?", (key,)).fetchone()[0]
+
         later = TEN_JST + timedelta(hours=1, minutes=5)
         await register_posted_polls(self.db, later)
         await add_pending_reactions(self.db, discord, later)
-        discord.react("1000", "alice", ATTENDING)
+        discord.react(message_id, "alice", ATTENDING)
+        self.assertEqual(await tally_attendance(self.db, discord, later), 2)
 
-        self.assertEqual(await tally_attendance(self.db, discord, later), 1)
-        edited = discord.edits[-1]
+        edited = discord.messages[message_id]["content"]
         self.assertLessEqual(len(edited), MAX_CONTENT_LENGTH)
         lines = edited.splitlines()
-        self.assertEqual(lines[-3:], [GUIDE, "出欠: 参加 1件 / 不参加 0件", f"-# 通知 {ref}"])
-        self.assertTrue(lines[0].endswith(ELLIPSIS))
+        self.assertTrue(lines[1].startswith("活動名: あ") and lines[1].endswith(ELLIPSIS))
+        self.assertEqual(lines[2:], [
+            "時刻: 17:00〜20:00", "会場: 9号館 405号室", GUIDE, "出欠: 参加 1件 / 不参加 0件", f"-# 通知 {ref}",
+        ])
 
     async def test_register_posted_polls_only_for_today(self):
         discord = FakeDiscord()
@@ -333,14 +347,29 @@ class CountReactionsTest(unittest.TestCase):
     def test_tallied_content_keeps_identifier_last(self):
         self.assertEqual(tallied_content("案内", "abc", 1, 2), "案内\n出欠: 参加 1件 / 不参加 2件\n-# 通知 abc")
 
-    def test_enqueue_skips_notice_too_long_for_tally(self):
+    def test_enqueue_shortens_long_title_and_keeps_time_and_venue(self):
         db = Database()
         self.addCleanup(db.connection.close)
-        # 予約時の上限（2000文字）には収まるが、件数の行を加えると超える長さ。
-        db.add("act_long", title="あ" * 1890)
+        # 旧版では識別子を含めて1,990文字で予約できた活動名。
+        db.add("act_long", title="あ" * 1919)
         env = SimpleNamespace(DB=db, DISCORD_CHANNEL_ID="1")
-        self.assertEqual(asyncio.run(enqueue_day_of_activity_notifications(env, TEN_JST)), 0)
-        self.assertEqual(db.connection.execute("SELECT COUNT(*) FROM activity_attendance_polls").fetchone()[0], 0)
+        self.assertEqual(asyncio.run(enqueue_day_of_activity_notifications(env, TEN_JST)), 1)
+        key = notification_id("act_long", "2027-02-20")
+        content = json.loads(db.connection.execute(
+            "SELECT payload_json FROM discord_notifications WHERE id = ?", (key,)).fetchone()[0])["content"]
+        lines = content.splitlines()
+        self.assertTrue(lines[1].startswith("活動名: あ") and lines[1].endswith(ELLIPSIS))
+        self.assertEqual(lines[2:], ["時刻: 17:00〜20:00", "会場: 9号館 405号室", GUIDE])
+        # 件数がどれだけ増えても上限に収まる。
+        tallied = tallied_content(content, notification_ref(key), 99999, 99999)
+        self.assertEqual(len(tallied), MAX_CONTENT_LENGTH)
+        self.assertEqual(db.connection.execute("SELECT COUNT(*) FROM activity_attendance_polls").fetchone()[0], 1)
+
+    def test_shorten_title_requires_title_line(self):
+        with self.assertRaises(ValueError):
+            shorten_title("時刻: 未定", 1)
+        with self.assertRaises(ValueError):
+            shorten_title("活動名: あ", 5)
 
 
 class DiscordClientActionTest(unittest.IsolatedAsyncioTestCase):

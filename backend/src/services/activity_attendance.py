@@ -28,7 +28,9 @@ REACTION_RETRY_MINUTES = (1, 2, 4, 8, 15)
 BATCH_LIMIT = 20
 # 本文の長さを確認するときに想定する件数の上限（桁数の見積もり用）。
 MAX_COUNT_FOR_LENGTH = 99999
-# 上限に収めるため本文を省略したときに末尾へ付ける記号。
+# 当日案内の活動名の行の見出し。上限に収めるときは、この行の活動名だけを省略する。
+TITLE_LABEL = "活動名: "
+# 上限に収めるため活動名を省略したときに末尾へ付ける記号。
 ELLIPSIS = "…"
 
 
@@ -49,31 +51,50 @@ def tallied_content(content: str, ref: str, attending: int, absent: int) -> str:
     return tagged({"content": f"{content}\n{tally_line(attending, absent)}"}, ref)["content"]
 
 
+def shorten_title(content: str, excess: int) -> str:
+    """活動名の行の末尾を excess 文字以上削り、「…」を付けた本文を返す。
+
+    開催時刻や会場など他の行は残す。活動名の行がない場合や、活動名を全て削っても足りない場合は
+    ValueError を送出する。
+    """
+    lines = content.split("\n")
+    for index, line in enumerate(lines):
+        if line.startswith(TITLE_LABEL):
+            title = line.removeprefix(TITLE_LABEL)
+            keep = len(title) - excess - len(ELLIPSIS)
+            if keep < 0:
+                break
+            lines[index] = f"{TITLE_LABEL}{title[:keep]}{ELLIPSIS}"
+            return "\n".join(lines)
+    raise ValueError("活動名を省略しても本文が長すぎます（出欠の件数と識別子の行を含めて2000文字まで）")
+
+
+def _fit(content: str, ref: str, attending: int, absent: int) -> str:
+    """件数と識別子の行を加えても Discord の上限に収まるよう、必要なら活動名を省略した本文。"""
+    excess = len(tallied_content(content, ref, attending, absent)) - MAX_CONTENT_LENGTH
+    return shorten_title(content, excess) if excess > 0 else content
+
+
+def fit_content(content: str, ref: str) -> str:
+    """予約する当日案内の本文。どの件数を書き込んでも上限に収まるよう、必要なら活動名を省略する。"""
+    return _fit(content, ref, MAX_COUNT_FOR_LENGTH, MAX_COUNT_FOR_LENGTH)
+
+
 def edited_content(content: str, ref: str, attending: int, absent: int) -> str:
     """投稿済みの案内を書き換える本文。出欠の案内文と件数の行を加え、Discord の上限に収める。
 
     出欠の機能を入れる前に投稿した案内には案内文がなく、長さも確認していない。
-    上限を超える場合は、案内文・件数・識別子の行を残し、その前の本文の末尾を省略する。
+    上限を超える場合は、活動名の末尾だけを省略し、開催時刻・会場・案内文・件数・識別子の行は残す。
     """
-    body = content.removesuffix(f"\n{GUIDE}")
-    edited = tallied_content(f"{body}\n{GUIDE}", ref, attending, absent)
-    excess = len(edited) - MAX_CONTENT_LENGTH
-    if excess <= 0:
-        return edited
-    body = body[:max(len(body) - excess - len(ELLIPSIS), 0)] + ELLIPSIS
-    return tallied_content(f"{body}\n{GUIDE}", ref, attending, absent)
+    guide_line = f"\n{GUIDE}"
+    body = content.removesuffix(guide_line) + guide_line
+    return tallied_content(_fit(body, ref, attending, absent), ref, attending, absent)
 
 
 def reaction_retry_delay(attempt_count: int) -> timedelta:
     """付与に attempt_count 回失敗した後、次に試すまでの時間。"""
     index = min(max(attempt_count, 1), len(REACTION_RETRY_MINUTES)) - 1
     return timedelta(minutes=REACTION_RETRY_MINUTES[index])
-
-
-def check_length(content: str, ref: str) -> None:
-    """件数を書き込んでも Discord の上限に収まるか確認する。"""
-    if len(tallied_content(content, ref, MAX_COUNT_FOR_LENGTH, MAX_COUNT_FOR_LENGTH)) > MAX_CONTENT_LENGTH:
-        raise ValueError("本文が長すぎます（出欠の件数と識別子の行を含めて2000文字まで）")
 
 
 def count_reactions(message: dict[str, Any]) -> tuple[int, int]:

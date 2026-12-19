@@ -12,7 +12,7 @@ from typing import Any
 
 import store
 from schemas import JST
-from services.activity_attendance import GUIDE, check_length, register_poll
+from services.activity_attendance import GUIDE, TITLE_LABEL, fit_content, register_poll
 from services.discord_notifications import enqueue_notification, notification_ref, utc_text
 
 NOTIFY_TIME = time(10, 0)
@@ -65,7 +65,7 @@ def message_payload(item: dict[str, Any], occurrence: dict[str, Any]) -> dict[st
     """Discord に投稿する当日案内の本文。"""
     lines = [
         "**本日の対面活動のお知らせ**",
-        f"活動名: {item['title']}",
+        f"{TITLE_LABEL}{item['title']}",
         f"時刻: {_time_range(occurrence['starts_at'], occurrence['ends_at'])}",
         f"会場: {_venue(item['location'])}",
         GUIDE,
@@ -98,9 +98,10 @@ async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None =
     created = 0
     for item, occurrence in await todays_activities(env, current.date()):
         key = notification_id(item["id"], occurrence["date"])
-        payload = message_payload(item, occurrence)
         try:
-            check_length(payload["content"], notification_ref(key))
+            # 出欠の件数を書き込んでも上限に収まるよう、長い活動名は末尾を省略する。
+            content = fit_content(message_payload(item, occurrence)["content"], notification_ref(key))
+            payload = {"content": content}
             if await enqueue_notification(env, key, payload, send_at):
                 created += 1
             # 予約済みの通知にも登録する（登録済みなら何もしない）。
