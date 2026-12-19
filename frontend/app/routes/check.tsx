@@ -1,13 +1,16 @@
-import { useNavigation, useRevalidator, useSearchParams } from "react-router";
+import { Suspense } from "react";
+import { Await, useNavigation, useRevalidator, useSearchParams } from "react-router";
 import { TButton, TCard, TCardTitle, TIcon } from "tokiwagi-ui/react";
 import { WeekdayCalendar } from "../components/WeekdayCalendar";
 import { WeekendEvent } from "../components/WeekendEvent";
 import { activityMonth, getActivityDetail, getActivityList, isWeekend } from "../utils/activities";
 import { calendarDate, japanDateKey, localDateKey } from "../utils/date";
+import { confirmPendingLogout } from "../utils/organizer";
 import type { Route } from "./+types/check";
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const month = activityMonth(new URL(request.url).searchParams.get("month"));
+  const logoutConfirmed = confirmPendingLogout(request.signal);
   try {
     const { items, notes } = await getActivityList(month, request.signal);
     const weekend = items.flatMap((activity) => {
@@ -20,10 +23,20 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
       const detail = await getActivityDetail(item.activity.id, request.signal).catch(() => null);
       return { ...item, activity: detail ?? item.activity };
     }));
-    return { month, items, notes, weekendItems };
+    return { month, items, notes, weekendItems, logoutConfirmed };
   } catch {
-    return { month, items: null, notes: [], weekendItems: [] };
+    return { month, items: null, notes: [], weekendItems: [], logoutConfirmed };
   }
+}
+
+function LogoutNotice({ confirmed }: { confirmed: boolean }) {
+  return confirmed ? (
+    <p className="logout-notice" role="status">
+      <TIcon name="circle-check" size={20} aria-hidden="true" />ログアウトしました
+    </p>
+  ) : (
+    <p className="logout-notice" role="alert">ログアウトを確認できませんでした。運営画面でログイン状態をご確認ください。</p>
+  );
 }
 
 export default function Check({ loaderData }: Route.ComponentProps) {
@@ -46,6 +59,13 @@ export default function Check({ loaderData }: Route.ComponentProps) {
 
   return (
     <main className="page-shell activity-list" aria-labelledby="month-title">
+      {loaderData.logoutConfirmed && (
+        <Suspense fallback={null}>
+          <Await resolve={loaderData.logoutConfirmed}>
+            {(confirmed) => <LogoutNotice confirmed={confirmed} />}
+          </Await>
+        </Suspense>
+      )}
       <div className="month-toolbar">
         <h1 id="month-title" aria-live="polite">{year}年{month}月</h1>
         <div className="month-controls" role="group" aria-label="表示月の移動">

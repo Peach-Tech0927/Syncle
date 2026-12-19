@@ -23,6 +23,7 @@ test("an Access redirect leads to login, then returns to the selected registrati
   const login = page.getByRole("link", { name: /Cloudflare Access/ });
   await expect(login).toHaveAttribute("href", target);
   await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /ログアウト/ })).toHaveCount(0);
   await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByRole("navigation")).toHaveCount(0);
   expect(candidateRequests).toEqual([]);
@@ -40,7 +41,12 @@ test("unregistered users can log out or return to the public list without loadin
   await page.route("**/api/me", (route) => route.fulfill({ status: 403 }));
   await page.goto("/register");
   await expect(page.getByRole("alert")).toContainText("運営権限がありません");
-  await expect(page.getByRole("link", { name: "ログアウトする" })).toHaveAttribute("href", "/cdn-cgi/access/logout");
+  await expect(page.getByRole("banner").getByRole("button", { name: /ログアウト/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "ログアウトする" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("同じ Cloudflare Access チーム");
+  await expect(dialog).not.toContainText("入力内容");
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(page.getByRole("tab")).toHaveCount(0);
   await page.getByRole("link", { name: "活動一覧に戻る" }).click();
   await expect(page).toHaveURL(/\/check/);

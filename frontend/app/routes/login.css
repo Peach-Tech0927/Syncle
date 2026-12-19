@@ -68,7 +68,8 @@
   line-height: 21px;
 }
 
-.login-card .tkw-button.tkw-link-button {
+.login-card .tkw-button.tkw-link-button,
+.login-card .tkw-button.login-logout {
   width: 100%;
   min-height: 44px;
   border-radius: 9px;

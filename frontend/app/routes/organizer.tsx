@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
+import { Header } from "../components/Header";
 import { checkOrganizerAccess, sessionExpired, type OrganizerAccess } from "../utils/organizer";
 
 function OrganizerGate() {
@@ -28,10 +29,16 @@ function OrganizerGate() {
     };
   }, []);
 
-  if (access === "checking") {
-    return <main className="page-shell"><p role="status">運営権限を確認しています。</p></main>;
+  if (access === "checking" || access === "allowed") {
+    return (
+      <>
+        <Header showLogout={access === "allowed"} />
+        {access === "allowed"
+          ? <Outlet />
+          : <main className="page-shell"><p role="status">運営権限を確認しています。</p></main>}
+      </>
+    );
   }
-  if (access === "allowed") return <Outlet />;
 
   const params = new URLSearchParams({ returnTo: pathname + search + hash });
   return <Navigate to={`/login?${params}`} replace state={{ access }} />;
