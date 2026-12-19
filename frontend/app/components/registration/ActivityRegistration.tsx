@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
-import { TButton, TCard, TCardTitle } from "tokiwagi-ui/react";
+import { TButton, TCard, TCardTitle, TLinkButton } from "tokiwagi-ui/react";
+import { useAppLink } from "../../utils/navigation";
 import {
   candidateKey,
   candidateLabel,
@@ -86,6 +86,13 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
   const inFlight = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
+    const listMonth =
+      step.kind === "results"
+        ? registrationDate(step.attempts[0].candidate.starts_at).slice(0, 7)
+        : null;
+    const listLink = useAppLink(
+      listMonth ? `/check?month=${listMonth}` : "/check",
+    );
 
   useEffect(() => {
     if (step.kind !== "edit" && heading.current?.getClientRects().length) {
@@ -226,7 +233,7 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
 
   const failures = step.attempts.filter(({ result }) => result?.kind === "failed").length;
   const published = step.attempts.length - failures;
-  const month = registrationDate(step.attempts[0].candidate.starts_at).slice(0, 7);
+         
 
   return (
     <TCard as="section" className="register-card" aria-labelledby={headingId} aria-busy={submitting}>
@@ -243,7 +250,18 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
         ))}
       </ul>
       <div className="register-actions">
-        {published > 0 && <Link to={`/check?month=${month}`}>活動一覧を開く</Link>}
+     
+     {published > 0 && (
+            <TLinkButton
+              {...listLink}
+              tone={failures > 0 ? "neutral-0" : "rose"}
+              weight="bold"
+              className="register-primary"
+            >
+              活動一覧を開く
+            </TLinkButton>
+          )}
+     
         <TButton tone="neutral-0" weight="bold" disabled={submitting} onClick={() => edit(failures === 0)}>
           {failures > 0 ? "入力に戻る" : "続けて登録する"}
         </TButton>
