@@ -147,6 +147,6 @@ GitHub の **Actions → CI** で最新の `main` の実行を開き、失敗し
 
   通知は `services.discord_notifications.enqueue_notification(env, 通知ID, 本文, 送信日時)` で予約します。`channel_id` を省略すると、予約した時点の `DISCORD_CHANNEL_ID` を投稿先として保存します。別のチャンネルに送る場合は `channel_id` を渡します。送信状態と Discord のメッセージ ID は D1 の `discord_notifications` に保存します。ローカルで定期処理を試すには `pywrangler dev --local --test-scheduled` で起動し、`/cdn-cgi/handler/scheduled` を開きます。 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-  対面活動の当日案内は、日本時間10時から1時間の間の Cron が当日開催の確定済みの対面活動を調べ、活動・開催日ごとに1件予約します（`services/activity_day_notifications.py`）。投稿先は `DISCORD_CHANNEL_ID` です。
+  対面活動の当日案内は、日本時間10時から1時間の間の Cron が当日開催の確定済みの対面活動を調べ、活動・開催日ごとに1件予約します（`services/activity_day_notifications.py`）。投稿先は `DISCORD_CHANNEL_ID` です。投稿後に Bot が「✅ 参加」「❌ 不参加」のリアクションを付け、開催日の間は5分ごとに Bot 自身の分を除いた件数を同じ投稿に書き込みます（`services/activity_attendance.py`）。このため Bot には「リアクションの追加」の権限も必要です。
 
 - **Web Push** は `backend/.dev.vars.example` に VAPID の公開鍵・秘密鍵・連絡先の変数名を用意しています。通知送信を実装する段階で、送信用 TypeScript Worker と Service Binding を設定し、VAPID 秘密鍵は送信側の Worker Secret に登録します。スマートフォンでの検証は HTTPS で行い、iPhone ではホーム画面に追加したアプリを起動します。 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [iPhone の Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
