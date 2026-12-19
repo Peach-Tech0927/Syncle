@@ -65,10 +65,13 @@ def _setting(env: Any, name: str) -> str:
 
 def notification_statement(
     db: Any, notification_id: str, channel_id: str, payload: dict[str, Any], send_at: datetime,
+    activity_id: str | None = None,
 ) -> Any:
     """通知を予約する文を作る。他の登録と同じ一括処理に含めると、登録と予約が同時に確定する。
 
     同じ ID の通知が登録済みなら何もしない（RETURNING の結果が空になる）。
+    activity_id を指定すると、その予定が残っている場合だけ予約する。予定の確認と予約を同じ文で
+    行うため、予定の削除と並行しても削除済みの予定の通知は残らない。
     """
     if not notification_id or not payload:
         raise ValueError("notification_id と payload は必須です")
@@ -77,20 +80,32 @@ def notification_statement(
     if len(tagged(payload, notification_ref(notification_id))["content"]) > MAX_CONTENT_LENGTH:
         raise ValueError("本文が長すぎます（識別子の行を含めて2000文字まで）")
     scheduled = utc_text(send_at)
+    values = (notification_id, channel_id, json.dumps(payload, ensure_ascii=False), scheduled, scheduled)
+    if activity_id is not None:
+        return db.prepare("""
+            INSERT INTO discord_notifications
+                (id, channel_id, payload_json, send_at, status, attempt_count, next_attempt_at)
+            SELECT ?, ?, ?, ?, 'pending', 0, ?
+            WHERE EXISTS (SELECT 1 FROM activities WHERE id = ?)
+            ON CONFLICT (id) DO NOTHING
+            RETURNING id
+        """).bind(*values, activity_id)
     return db.prepare("""
         INSERT INTO discord_notifications
             (id, channel_id, payload_json, send_at, status, attempt_count, next_attempt_at)
         VALUES (?, ?, ?, ?, 'pending', 0, ?)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
-    """).bind(notification_id, channel_id, json.dumps(payload, ensure_ascii=False), scheduled, scheduled)
+    """).bind(*values)
 
 
 async def enqueue_notification(
     env: Any, notification_id: str, payload: dict[str, Any], send_at: datetime,
-    channel_id: str | None = None,
+    channel_id: str | None = None, activity_id: str | None = None,
 ) -> bool:
     """通知を予約する。同じ ID の通知が登録済みなら何もせず False を返す。
+
+    activity_id を指定すると、その予定が削除済みの場合も予約せず False を返す。
 
     notification_id は呼び出し側が通知の内容から決める（例 `activity:{activity_id}:published`）。
     payload は Discord の Create Message の本文（content、embeds など）。
@@ -98,7 +113,7 @@ async def enqueue_notification(
     投稿先は予約時に保存するため、設定を変えても予約済みの通知の投稿先は変わらない。
     """
     channel = channel_id or _setting(env, "DISCORD_CHANNEL_ID")
-    statement = notification_statement(env.DB, notification_id, channel, payload, send_at)
+    statement = notification_statement(env.DB, notification_id, channel, payload, send_at, activity_id)
     return await statement.first() is not None
 
 

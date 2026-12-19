@@ -102,7 +102,8 @@ async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None =
             # 出欠の件数を書き込んでも上限に収まるよう、長い活動名は末尾を省略する。
             content = fit_content(message_payload(item, occurrence)["content"], notification_ref(key))
             payload = {"content": content}
-            if await enqueue_notification(env, key, payload, send_at):
+            # 一覧の取得後に予定が削除された場合は予約しない。
+            if await enqueue_notification(env, key, payload, send_at, activity_id=item["id"]):
                 created += 1
             # 予約済みの通知にも登録する（登録済みなら何もしない）。
             await register_poll(env.DB, key, current.date(), send_at)
