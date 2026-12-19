@@ -1,12 +1,7 @@
 import { useState } from "react";
 import { mockCycle } from "../types/mocks/mockCycle";
 import { CandidateCalendar } from "./CandidateCalendar";
-import {
-  monthFromNow,
-  formatDateTime,
-  formatTime,
-  answerLabel,
-} from "../utils/month";
+import { monthFromNow, formatDateTime } from "../utils/month";
 
 export function Scheduling() {
   const [month, setMonth] = useState(monthFromNow(1));
@@ -75,19 +70,6 @@ export function Scheduling() {
           <button onClick={() => setMode("unavailable")}>参加不可</button>
           <p>{mode}</p>
           <button onClick={markRestUnavailable}>未回答を参加不可にする</button>
-
-          {mockCycle.candidates.map((c) => {
-            return (
-              <div key={c.id}>
-                <button
-                  onClick={() => setAnswers({ ...answers, [c.id]: mode })}
-                >
-                  {formatDateTime(c.starts_at)}~{formatTime(c.ends_at)}
-                </button>
-                <p>{answerLabel(answers[c.id])}</p>
-              </div>
-            );
-          })}
           <button
             onClick={submitAnswers}
             disabled={!mockCycle.candidates.every((c) => answers[c.id])}
@@ -99,6 +81,7 @@ export function Scheduling() {
             month={calendarMonth}
             candidates={mockCycle.candidates}
             answers={answers}
+            onSelect={(id) => setAnswers({ ...answers, [id]: mode })}
           />
         </>
       ) : (
