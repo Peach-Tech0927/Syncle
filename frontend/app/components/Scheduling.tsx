@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { mockCycle } from "../types/mocks/mockCycle";
+import { CandidateCalendar } from "./CandidateCalendar";
 import {
   monthFromNow,
   formatDateTime,
@@ -48,6 +49,10 @@ export function Scheduling() {
     }).then((res) => console.log(res.status));
   }
 
+  const [CalendarYear, CalendarMonth] = mockCycle.target_month
+    .split("-")
+    .map((p) => Number(p));
+
   return (
     <div>
       <h1>日程調整</h1>
@@ -89,6 +94,7 @@ export function Scheduling() {
           >
             回答を送信
           </button>
+          <CandidateCalendar year={CalendarYear} month={CalendarMonth} />
         </>
       ) : (
         <p>受付準備（仮）</p>
