@@ -130,4 +130,16 @@ test("Swagger UI renders the Worker schema and can execute the health check", as
   await me.getByRole("button", { name: "Execute" }).click();
   await expect(me.locator(".live-responses-table")).toContainText("401");
   await expect(me.locator(".live-responses-table")).toContainText("unauthenticated");
+
+  const publish = page.locator(".opblock").filter({
+    has: page.locator('.opblock-summary-path[data-path="/api/organizer/activities"]'),
+  });
+  await publish.getByRole("button", { name: /POST.*\/api\/organizer\/activities/ }).click();
+  await expect(publish).toContainText("register_google_calendar");
+  await expect(publish.locator(".responses-table")).toContainText("201");
+  await publish.getByRole("button", { name: "Try it out" }).click();
+  await expect(publish.locator("textarea")).toHaveValue(/"register_google_calendar": true/);
+  await publish.getByRole("button", { name: "Execute" }).click();
+  await expect(publish.locator(".live-responses-table")).toContainText("401");
+  await expect(publish.locator(".live-responses-table")).toContainText("unauthenticated");
 });

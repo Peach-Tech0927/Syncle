@@ -14,6 +14,7 @@ export type RegistrationCandidate = {
 
 type RegistrationContent = {
   title: string;
+  register_google_calendar: boolean;
   description?: string | null;
   participant_note?: string | null;
 };

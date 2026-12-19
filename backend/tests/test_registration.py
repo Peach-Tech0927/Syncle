@@ -41,7 +41,8 @@ class Database:
         self.connection = sqlite3.connect(":memory:")
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        self.connection.executescript((BACKEND / "migrations/0001_initial.sql").read_text())
+        for migration in sorted((BACKEND / "migrations").glob("*.sql")):
+            self.connection.executescript(migration.read_text())
 
     def prepare(self, sql):
         return Statement(self.connection, sql)
@@ -139,15 +140,37 @@ class RegistrationTests(RegistrationCase):
         self.assertEqual(rows[0]["starts_at"], "2027-01-24T05:00:00Z")
         self.assertEqual(rows[2]["local_date"], "2027-02-02")
         self.assertEqual({s["occurrence_id"] for s in self.rows("calendar_event_syncs")},
-                         {rows[0]["id"], rows[2]["id"]})
+                         {row["id"] for row in rows})
         job, = self.rows("activity_notification_jobs")
         self.assertEqual((job["activity_id"], job["status"], job["attempt_count"]), (item.id, "pending", 0))
 
     async def test_untimed(self):
         item = await self.publish({**EVENT_REGISTRATION, "occurrences": [UNTIMED]})
-        self.assertIsNone(item.root.google_calendar)
+        self.assertEqual(item.root.google_calendar.status, "pending")
+        sync, = self.rows("calendar_event_syncs")
+        self.assertEqual(sync["google_event_id"], sync["occurrence_id"])
+        self.assertIsNotNone(sync["next_attempt_at"])
+
+    async def test_calendar_opt_out(self):
+        for data in (ACTIVITY_REGISTRATION, {**EVENT_REGISTRATION, "occurrences": [TIMED, UNTIMED]}):
+            item = await self.publish({**data, "register_google_calendar": False}, key=data["kind"])
+            self.assertIsNone(item.root.google_calendar)
+            await self.check_error(self.publish(data, key=data["kind"]), 409, "idempotency_key_reused")
         self.assertFalse(self.rows("calendar_event_syncs"))
-        self.assertEqual(len(self.rows("activity_notification_jobs")), 1)
+        self.assertEqual(len(self.rows("activity_notification_jobs")), 2)
+        self.assertEqual(len(self.rows("activity_occurrences")), 3)
+
+    async def test_default_calendar_and_legacy_request_hash(self):
+        from hashlib import sha256
+        data = ACTIVITY_REGISTRATION.copy()
+        del data["register_google_calendar"]
+        item = await self.publish(data, key="legacy")
+        self.assertEqual(item.root.google_calendar.status, "pending")
+        self.assertEqual(await self.publish(key="legacy"), item)
+        old = RegisterActivity.model_validate(data).model_dump(mode="json")
+        del old["register_google_calendar"]
+        digest = sha256(json.dumps(old, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(self.rows("api_idempotency_keys")[0]["request_hash"], digest)
 
     async def test_key_scope(self):
         self.db.connection.execute("""INSERT INTO api_idempotency_keys VALUES
@@ -218,6 +241,7 @@ class RegistrationTests(RegistrationCase):
 
     async def test_validation(self):
         for data in (
+            {**ACTIVITY_REGISTRATION, "register_google_calendar": "false"},
             {**ACTIVITY_REGISTRATION, "location": {"venue": "9号館", "room": "405"}},
             {**ACTIVITY_REGISTRATION, "location": {"venue": "9", "room": 405}},
             {**ACTIVITY_REGISTRATION, "occurrences": [TIMED]},

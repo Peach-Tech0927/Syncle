@@ -16,14 +16,20 @@ INSERT INTO activities (id, kind, title, status)
 VALUES ('ci-event', 'event', 'CI event', 'confirmed');
 INSERT INTO activity_occurrences (id, activity_id, local_date)
 VALUES ('ci-occurrence', 'ci-event', '2027-01-08');
+INSERT INTO calendar_event_syncs (occurrence_id, status, google_event_id, attempt_count)
+VALUES ('ci-occurrence', 'pending', 'abcd1234', 0);
 """
 READ_SEED = """
-SELECT a.id, a.title, o.local_date
+SELECT a.id, a.title, o.local_date, s.status, s.google_event_id, s.next_attempt_at, s.last_error
 FROM activities AS a
 JOIN activity_occurrences AS o ON o.activity_id = a.id
+JOIN calendar_event_syncs AS s ON s.occurrence_id = o.id
 WHERE a.id = 'ci-event';
 """
-EXPECTED_SEED = [{"id": "ci-event", "title": "CI event", "local_date": "2027-01-08"}]
+EXPECTED_SEED = [{
+    "id": "ci-event", "title": "CI event", "local_date": "2027-01-08",
+    "status": "pending", "google_event_id": "abcd1234", "next_attempt_at": None, "last_error": None,
+}]
 
 
 def git(*args: str) -> bytes:

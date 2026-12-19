@@ -43,7 +43,9 @@ def add_registration_examples(schema: dict) -> None:
     summary="対面活動・イベントを掲載",
     description=(
         "対面活動の開催日時は調整回と候補日のIDから取得する。イベントは開催日時を受け取る。"
-        "登録後に活動一覧へ掲載し、Google カレンダー登録と通知は掲載後のジョブで行う。"
+        "掲載後に通知と共有 Google カレンダーへの登録を行う。"
+        "register_google_calendar は既定で true。時刻がない日は終日予定とし、"
+        "false の場合はカレンダーに登録せず google_calendar に null を返す。"
     ),
     operation_id=OPERATION,
     status_code=201,

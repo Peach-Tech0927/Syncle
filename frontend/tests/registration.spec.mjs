@@ -53,7 +53,7 @@ async function fixtureRegistrationApi(page) {
       description: input.description,
       participant_note: input.participant_note,
       official_event_url: null,
-      google_calendar: null,
+      google_calendar: input.register_google_calendar ? { status: "pending", event_url: null } : null,
     };
     activities.set(id, detail);
     return route.fulfill({ status: 201, json: detail });
@@ -87,6 +87,17 @@ async function expectNoOverflow(page) {
   )).toBeLessThanOrEqual(0);
 }
 
+async function checkCalendarOption(page) {
+  const check = page.getByRole("checkbox", { name: "Googleカレンダーに登録する" });
+  const button = page.getByRole("button", { name: "登録内容を確認" });
+  await expect(check).toBeChecked();
+  const control = await check.boundingBox();
+  const submit = await button.boundingBox();
+  expect(control.x).toBeGreaterThan(submit.x + submit.width);
+  expect(Math.abs(control.y + control.height / 2 - submit.y - submit.height / 2)).toBeLessThan(3);
+  return check;
+}
+
 for (const [device, viewport] of [
   ["desktop", { width: 1280, height: 900 }],
   ["smartphone", { width: 390, height: 844 }],
@@ -104,6 +115,7 @@ for (const [device, viewport] of [
       await page.getByLabel("号室").fill("405");
       await page.getByLabel("活動内容").fill("今月の制作進捗を共有する");
       await page.getByRole("tabpanel", { name: "対面活動" }).getByLabel("当日の案内").fill("入口で集合");
+      await checkCalendarOption(page);
       await expectNoOverflow(page);
 
       await page.getByRole("button", { name: "登録内容を確認" }).click();
@@ -116,6 +128,7 @@ for (const [device, viewport] of [
       expect(requests).toEqual([{
         body: {
           kind: "activity",
+          register_google_calendar: true,
           title: "対面活動",
           cycle_id: candidate.cycle_id,
           candidate_id: candidate.candidate_id,
@@ -141,9 +154,10 @@ for (const [device, viewport] of [
       await page.getByLabel("開始日").fill("2027-01-30");
       await page.getByLabel("終了日").fill("2027-02-01");
       await page.getByLabel("場所（会場）").fill("学生会館");
+      await checkCalendarOption(page);
       await expectNoOverflow(page);
 
-      await page.getByRole("button", { name: "入力内容を確認" }).click();
+      await page.getByRole("button", { name: "登録内容を確認" }).click();
       await expect(page.getByRole("heading", { name: "登録内容を確認" })).toBeVisible();
       await expect(page.getByText("冬の交流会", { exact: true })).toBeVisible();
       expect(requests).toHaveLength(0);
@@ -152,6 +166,7 @@ for (const [device, viewport] of [
       expect(requests).toEqual([{
         body: {
           kind: "event",
+          register_google_calendar: true,
           title: "冬の交流会",
           location: { type: "external_venue", venue: "学生会館" },
           description: null,
@@ -170,5 +185,35 @@ for (const [device, viewport] of [
       await expect(event).toContainText("2027年2月1日");
       await expectNoOverflow(page);
     });
+
+    for (const kind of ["activity", "event"]) {
+      test(`can opt out, review, and publish ${kind} without Google Calendar`, async ({ page }) => {
+        const requests = await fixtureRegistrationApi(page);
+        await page.goto("/register?month=2027-01&tab=" + kind);
+        if (kind === "activity") {
+          await page.getByRole("checkbox", { name: /2027年1月22日/ }).check();
+          await page.getByLabel("号館").fill("9");
+          await page.getByLabel("号室").fill("405");
+        } else {
+          await page.getByLabel("イベント名").fill("交流会");
+          await page.getByLabel("開始日").fill("2027-01-30");
+        }
+        const checkbox = await checkCalendarOption(page);
+        await checkbox.uncheck();
+        const review = page.getByRole("button", { name: "登録内容を確認" });
+        await review.click();
+        await expect(page.getByText(/登録しない/)).toBeVisible();
+        await page.getByRole("button", { name: "入力に戻る" }).click();
+        await expect(checkbox).not.toBeChecked();
+        await review.click();
+        await page.getByRole("button", { name: kind === "activity" ? "登録する" : "イベントを登録", exact: true }).click();
+        await expect.poll(() => requests.length).toBe(1);
+        expect(requests[0].body.register_google_calendar).toBe(false);
+        if (kind === "event") {
+          await page.getByRole("button", { name: "別のイベントを登録" }).click();
+          await expect(checkbox).toBeChecked();
+        }
+      });
+    }
   });
 }

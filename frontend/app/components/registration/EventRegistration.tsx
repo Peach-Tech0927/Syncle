@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { TButton, TCard, TLinkButton } from "tokiwagi-ui/react";
 import { makeDate } from "../../utils/date";
 import { useAppLink } from "../../utils/navigation";
+import { RegistrationActions } from "./RegistrationActions";
 import { publishRegistration, RegistrationError, type EventRegistrationInput } from "./api";
 
 const dayMilliseconds = 24 * 60 * 60 * 1000;
@@ -61,6 +62,7 @@ function readEventDraft(form: HTMLFormElement): EventDraft | string {
       location: venue ? { type: "external_venue", venue } : null,
       description: read("description") || null,
       participant_note: read("participant-note") || null,
+      register_google_calendar: data.has("register_google_calendar"),
     },
   };
 }
@@ -167,9 +169,7 @@ export function EventRegistration() {
           </label>
           <p className="register-message">登録後、活動一覧の「土日のイベント」に掲載します。</p>
           {error && !draft && <p className="register-message" role="alert">{error}</p>}
-          <div className="register-actions">
-            <TButton type="submit" tone="rose" weight="bold" className="register-primary">入力内容を確認</TButton>
-          </div>
+          <RegistrationActions />
         </form>
       </div>
 
@@ -184,6 +184,8 @@ export function EventRegistration() {
               {draft.input.location && <><dt>会場</dt><dd>{draft.input.location.venue}</dd></>}
               {draft.input.description && <><dt>イベント内容</dt><dd>{draft.input.description}</dd></>}
               {draft.input.participant_note && <><dt>当日の案内</dt><dd>{draft.input.participant_note}</dd></>}
+              <dt>共有 Google カレンダー</dt>
+              <dd>{draft.input.register_google_calendar ? "登録する" : "登録しない"}</dd>
             </dl>
           </div>
           {error && <p className="register-message" role="alert">{error}</p>}
