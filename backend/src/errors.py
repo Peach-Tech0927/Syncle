@@ -54,7 +54,7 @@ async def handle_validation_error(_request: Request, _error: Exception) -> JSONR
 async def handle_access_error(_request: Request, error: AccessError) -> JSONResponse:
     """認証・権限の失敗を ApiError の形式で返す。"""
     body = UNAUTHORIZED_BODY if error.status == 401 else FORBIDDEN_BODY
-    return JSONResponse(body, status_code=error.status)
+    return JSONResponse(body, status_code=error.status, headers={"Cache-Control": "private, no-store"})
 
 
 async def handle_conflict_error(_request: Request, error: ConflictError) -> JSONResponse:

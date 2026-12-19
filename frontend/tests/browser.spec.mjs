@@ -33,9 +33,9 @@ test("activity list navigates by month and returns from activity detail in the S
   await page.getByRole("link", { name: "閉じる" }).click();
   await expect(page).toHaveURL(/\/check\?month=2027-02$/);
   await page.getByRole("link", { name: "日程登録" }).click();
-  await expect(page.getByRole("heading", { name: "日程を登録する" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "日程登録" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "日程を登録する" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Cloudflare Access/ })).toHaveAttribute("href", "/register");
   await expect(page.locator("html")).toHaveAttribute("data-spa-navigation", "active");
 });
 
@@ -120,4 +120,14 @@ test("Swagger UI renders the Worker schema and can execute the health check", as
   await health.getByRole("button", { name: "Execute" }).click();
   expect((await healthResponse).status()).toBe(200);
   await expect(health.locator(".live-responses-table")).toContainText('"ok"');
+
+  const me = page.locator(".opblock").filter({
+    has: page.locator('.opblock-summary-path[data-path="/api/me"]'),
+  });
+  await me.getByRole("button", { name: /GET.*\/api\/me/ }).click();
+  await expect(me).toContainText("permissions.access_scheduling");
+  await me.getByRole("button", { name: "Try it out" }).click();
+  await me.getByRole("button", { name: "Execute" }).click();
+  await expect(me.locator(".live-responses-table")).toContainText("401");
+  await expect(me.locator(".live-responses-table")).toContainText("unauthenticated");
 });

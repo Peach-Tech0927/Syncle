@@ -1,6 +1,7 @@
 {
   "name": "circle-battle-team-a",
   "main": "src/main.py",
+  "keep_vars": true,
   "compatibility_date": "2026-12-05",
   "compatibility_flags": ["python_workers"],
   "assets": {
@@ -21,13 +22,34 @@
     {
       "binding": "DB",
       "database_name": "circle-battle-team-a-db",
-      // 本番へデプロイする際は作成した D1 の ID を指定します。
+      // ローカル開発用。本番のバインディングは env.production に限定する。
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
   "vars": {
     // 自動受付の候補から外す日付。日本時間の YYYY-MM-DD をカンマ区切りで指定する。
     "SCHEDULING_EXCLUDED_DATES": ""
+  },
+  "env": {
+    "production": {
+      "name": "circle-battle-team-a",
+      "workers_dev": true,
+      "routes": [
+        { "pattern": "circle-battle-team-a.peach-tech.dev", "custom_domain": true }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "circle-battle-team-a-db",
+          "database_id": "2f702d5a-3124-471e-8a31-def6707aacee"
+        }
+      ],
+      "vars": {
+        "SCHEDULING_EXCLUDED_DATES": "",
+        "CF_ACCESS_ISSUER": "https://peachtech0927.cloudflareaccess.com",
+        "CF_ACCESS_AUD": "72c3c1725eddaade6c6a71685cd5059de57afaab72f3811179e037b3ad846cc5"
+      }
+    }
   },
   "triggers": {
     // Discord 通知の定期送信と再送。nonce による重複防止が効く間隔で実行する。
