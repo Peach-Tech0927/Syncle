@@ -49,7 +49,7 @@ export function Scheduling() {
     }).then((res) => console.log(res.status));
   }
 
-  const [CalendarYear, CalendarMonth] = mockCycle.target_month
+  const [calendarYear, calendarMonth] = mockCycle.target_month
     .split("-")
     .map((p) => Number(p));
 
@@ -94,7 +94,7 @@ export function Scheduling() {
           >
             回答を送信
           </button>
-          <CandidateCalendar year={CalendarYear} month={CalendarMonth} />
+          <CandidateCalendar year={calendarYear} month={calendarMonth} />
         </>
       ) : (
         <p>受付準備（仮）</p>
