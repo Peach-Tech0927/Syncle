@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { mockCycle } from "../types/mocks/mockCycle";
 import { CandidateCalendar } from "./CandidateCalendar";
+import { TCard } from "tokiwagi-ui/react";
 import {
   monthFromNow,
   formatDateTime,
@@ -55,12 +56,20 @@ export function Scheduling() {
 
   return (
     <div>
-      <h1>日程調整</h1>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <h1>日程調整</h1>
+        <span className="status-label">運営向け</span>
+      </div>
       <select value={month} onChange={(e) => setMonth(e.target.value)}>
         <option value={monthFromNow(1)}>{monthFromNow(1)}</option>
         <option value={monthFromNow(2)}>{monthFromNow(2)}</option>
       </select>
-      <p>選択中：{month}</p>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <p>
+          {month.slice(0, 4)}年{month.slice(5, 7)}月
+        </p>
+        <span className="status-label">受付中</span>
+      </div>
 
       {mockCycle.target_month === month ? (
         <>
@@ -115,34 +124,36 @@ export function Scheduling() {
             </div>
             {/* 右 */}
             <div style={{ flex: "1 1 200px" }}>
-              <p>回答内容</p>
-              <p>
-                {mockCycle.progress.submitted}/{mockCycle.progress.total}
-                人が回答済み
-              </p>
+              <TCard as="section" className="surface-card">
+                <p>回答内容</p>
+                <p>
+                  {mockCycle.progress.submitted}/{mockCycle.progress.total}
+                  人が回答済み
+                </p>
 
-              {mockCycle.candidates.map((c) => (
-                <div
-                  key={c.id}
-                  style={{ display: "flex", justifyContent: "space-between" }}
+                {mockCycle.candidates.map((c) => (
+                  <div
+                    key={c.id}
+                    style={{ display: "flex", justifyContent: "space-between" }}
+                  >
+                    <p>
+                      {formatDateTime(c.starts_at)}〜{formatTime(c.ends_at)}
+                    </p>
+                    <p>{answerLabel(answers[c.id])}</p>
+                  </div>
+                ))}
+
+                <button onClick={markRestUnavailable}>
+                  未回答を参加不可にする
+                </button>
+                <button
+                  onClick={submitAnswers}
+                  disabled={!mockCycle.candidates.every((c) => answers[c.id])}
                 >
-                  <p>
-                    {formatDateTime(c.starts_at)}〜{formatTime(c.ends_at)}
-                  </p>
-                  <p>{answerLabel(answers[c.id])}</p>
-                </div>
-              ))}
-
-              <button onClick={markRestUnavailable}>
-                未回答を参加不可にする
-              </button>
-              <button
-                onClick={submitAnswers}
-                disabled={!mockCycle.candidates.every((c) => answers[c.id])}
-              >
-                回答を送信
-              </button>
-              <p>全候補日に回答すると送信できます。</p>
+                  回答を送信
+                </button>
+                <p>全候補日に回答すると送信できます。</p>
+              </TCard>
             </div>
           </div>
         </>
