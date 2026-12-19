@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 import scheduled
-from discord_client import DiscordClient, Done, Posted, Rejected, Retryable
+from discord_client import MAX_CONTENT_LENGTH, DiscordClient, Done, Posted, Rejected, Retryable
 from services.activity_attendance import (
-    ABSENT, ATTENDING, GUIDE, add_pending_reactions, count_reactions, tallied_content, tally_attendance,
+    ABSENT, ATTENDING, ELLIPSIS, GUIDE, add_pending_reactions, count_reactions, edited_content, tallied_content,
+    tally_attendance,
 )
 from services.activity_day_notifications import (
     enqueue_day_of_activity_notifications, notification_id, register_posted_polls,
@@ -140,13 +141,24 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(poll["reactions_added_at"])
         self.assertIsNone(poll["last_error"])
 
-    async def test_reaction_retry_interval_is_capped(self):
-        discord = FakeDiscord(reaction_results=[Retryable("HTTP 503: down")])
+    async def test_long_failing_notice_does_not_block_others(self):
+        # 403 が続いて試行回数が増えても、待ち時間は15分のままで、後続の案内にも付ける。
+        self.db.add("act_b")
+        discord = FakeDiscord(reaction_results=[Rejected("HTTP 403: Missing Permissions")])
         await self.post(discord)
         with self.db.connection:
-            self.db.connection.execute("UPDATE activity_attendance_polls SET reaction_attempt_count = 10")
-        await add_pending_reactions(self.db, discord, TEN_JST)
-        self.assertEqual(self.poll()["reaction_next_attempt_at"], "2027-02-20T01:15:00Z")
+            self.db.connection.execute(
+                "UPDATE activity_attendance_polls SET reaction_attempt_count = 41 WHERE notification_id = ?", (KEY,))
+
+        self.assertEqual(await add_pending_reactions(self.db, discord, TEN_JST), 1)
+        poll = self.poll()
+        self.assertEqual((poll["reaction_attempt_count"], poll["reaction_next_attempt_at"]),
+                         (42, "2027-02-20T01:15:00Z"))
+        other = notification_id("act_b", "2027-02-20")
+        added = self.db.connection.execute(
+            "SELECT reactions_added_at FROM activity_attendance_polls WHERE notification_id = ?", (other,)
+        ).fetchone()[0]
+        self.assertIsNotNone(added)
 
     async def test_no_reactions_after_event_day(self):
         discord = FakeDiscord(reaction_results=[Retryable("HTTP 503: down")])
@@ -238,6 +250,27 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         await register_posted_polls(self.db, later + timedelta(minutes=1))
         self.assertIsNotNone(self.poll()["reactions_added_at"])
 
+    async def test_long_notice_posted_before_rollout_fits_discord_limit(self):
+        discord = FakeDiscord()
+        await self.legacy_post(discord)
+        ref = notification_ref(KEY)
+        # 旧版で、識別子の行を含めて1,990文字の案内を投稿していた状態にする。
+        long_content = "活動名: " + "あ" * (1990 - len(f"活動名: \n-# 通知 {ref}"))
+        with self.db.connection:
+            self.db.connection.execute("UPDATE discord_notifications SET payload_json = ? WHERE id = ?",
+                                       (json.dumps({"content": long_content}), KEY))
+        later = TEN_JST + timedelta(hours=1, minutes=5)
+        await register_posted_polls(self.db, later)
+        await add_pending_reactions(self.db, discord, later)
+        discord.react("1000", "alice", ATTENDING)
+
+        self.assertEqual(await tally_attendance(self.db, discord, later), 1)
+        edited = discord.edits[-1]
+        self.assertLessEqual(len(edited), MAX_CONTENT_LENGTH)
+        lines = edited.splitlines()
+        self.assertEqual(lines[-3:], [GUIDE, "出欠: 参加 1件 / 不参加 0件", f"-# 通知 {ref}"])
+        self.assertTrue(lines[0].endswith(ELLIPSIS))
+
     async def test_register_posted_polls_only_for_today(self):
         discord = FakeDiscord()
         await self.legacy_post(discord)
@@ -292,6 +325,10 @@ class CountReactionsTest(unittest.TestCase):
         self.assertEqual(count_reactions({"reactions": [
             {"emoji": {"id": None, "name": ATTENDING}, "count": 1, "me": True},
         ]}), (0, 0))
+
+    def test_edited_content_keeps_short_notice_and_adds_guide_once(self):
+        self.assertEqual(edited_content("本文", "ref", 1, 2), tallied_content(f"本文\n{GUIDE}", "ref", 1, 2))
+        self.assertEqual(edited_content(f"本文\n{GUIDE}", "ref", 1, 2), tallied_content(f"本文\n{GUIDE}", "ref", 1, 2))
 
     def test_tallied_content_keeps_identifier_last(self):
         self.assertEqual(tallied_content("案内", "abc", 1, 2), "案内\n出欠: 参加 1件 / 不参加 2件\n-# 通知 abc")

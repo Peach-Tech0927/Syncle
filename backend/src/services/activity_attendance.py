@@ -16,18 +16,20 @@ from typing import Any, Protocol
 
 from discord_client import MAX_CONTENT_LENGTH, ActionResult, Done, Retryable, tagged
 from schemas import JST
-from services.discord_notifications import notification_ref, retry_delay, utc_text
+from services.discord_notifications import notification_ref, utc_text
 
 ATTENDING = "✅"
 ABSENT = "❌"
 REACTIONS = (ATTENDING, ABSENT)
 GUIDE = f"{ATTENDING} 参加 / {ABSENT} 不参加 のリアクションで出欠を教えてください"
 TALLY_INTERVAL_MINUTES = 5
-# 付与の再試行間隔の上限。1・2・4・8分の後は15分ごとに、開催日が終わるまで再試行する。
-MAX_REACTION_RETRY_DELAY = timedelta(minutes=15)
+# 付与の再試行間隔（分）。最後の間隔で、開催日が終わるまで再試行する。
+REACTION_RETRY_MINUTES = (1, 2, 4, 8, 15)
 BATCH_LIMIT = 20
 # 本文の長さを確認するときに想定する件数の上限（桁数の見積もり用）。
 MAX_COUNT_FOR_LENGTH = 99999
+# 上限に収めるため本文を省略したときに末尾へ付ける記号。
+ELLIPSIS = "…"
 
 
 class DiscordAttendanceApi(Protocol):
@@ -45,6 +47,27 @@ def tally_line(attending: int, absent: int) -> str:
 def tallied_content(content: str, ref: str, attending: int, absent: int) -> str:
     """予約した本文に件数の行を加え、識別子の行を最後に残した本文。"""
     return tagged({"content": f"{content}\n{tally_line(attending, absent)}"}, ref)["content"]
+
+
+def edited_content(content: str, ref: str, attending: int, absent: int) -> str:
+    """投稿済みの案内を書き換える本文。出欠の案内文と件数の行を加え、Discord の上限に収める。
+
+    出欠の機能を入れる前に投稿した案内には案内文がなく、長さも確認していない。
+    上限を超える場合は、案内文・件数・識別子の行を残し、その前の本文の末尾を省略する。
+    """
+    body = content.removesuffix(f"\n{GUIDE}")
+    edited = tallied_content(f"{body}\n{GUIDE}", ref, attending, absent)
+    excess = len(edited) - MAX_CONTENT_LENGTH
+    if excess <= 0:
+        return edited
+    body = body[:max(len(body) - excess - len(ELLIPSIS), 0)] + ELLIPSIS
+    return tallied_content(f"{body}\n{GUIDE}", ref, attending, absent)
+
+
+def reaction_retry_delay(attempt_count: int) -> timedelta:
+    """付与に attempt_count 回失敗した後、次に試すまでの時間。"""
+    index = min(max(attempt_count, 1), len(REACTION_RETRY_MINUTES)) - 1
+    return timedelta(minutes=REACTION_RETRY_MINUTES[index])
 
 
 def check_length(content: str, ref: str) -> None:
@@ -96,7 +119,8 @@ async def _react(api: DiscordAttendanceApi, channel_id: str, message_id: str) ->
 async def add_pending_reactions(db, api: DiscordAttendanceApi, now: datetime, limit: int = BATCH_LIMIT) -> int:
     """投稿済みでリアクションが付いていない当日案内にリアクションを付ける。付け終えた件数を返す。
 
-    失敗した案内は回数や応答の種類によらず再試行する。開催日を過ぎた案内には付けない。Cron が重複して動いても、同じリアクションは1つにまとまる。
+    失敗した案内は回数や応答の種類によらず再試行する。開催日を過ぎた案内には付けない。
+    Cron が重複して動いても、同じリアクションは1つにまとまる。
     """
     rows = await _rows(db, """
         SELECT p.notification_id, p.reaction_attempt_count, n.channel_id, n.discord_message_id
@@ -124,7 +148,7 @@ async def add_pending_reactions(db, api: DiscordAttendanceApi, now: datetime, li
             """, utc_text(now), attempts, row["notification_id"])
             continue
         print(f"discord: {row['notification_id']} にリアクションを付けられませんでした: {result.reason}")
-        delay = min(retry_delay(attempts), MAX_REACTION_RETRY_DELAY)
+        delay = reaction_retry_delay(attempts)
         if isinstance(result, Retryable) and result.retry_after is not None:
             delay = max(timedelta(seconds=result.retry_after), timedelta(seconds=1))
         next_attempt = utc_text(now + delay)
@@ -150,11 +174,8 @@ async def _tally_one(db, api: DiscordAttendanceApi, row: Any, now: datetime) -> 
     attending, absent = count_reactions(fetched.data)
     if (row["attending_count"], row["absent_count"]) != (attending, absent):
         content = json.loads(row["payload_json"]).get("content") or ""
-        if GUIDE not in content:
-            # 出欠の機能を入れる前に予約・投稿した案内には、件数と一緒に案内の行も加える。
-            content = f"{content}\n{GUIDE}"
         ref = notification_ref(row["notification_id"])
-        edited = await api.edit_message(channel_id, message_id, tallied_content(content, ref, attending, absent))
+        edited = await api.edit_message(channel_id, message_id, edited_content(content, ref, attending, absent))
         if not isinstance(edited, Done):
             return edited
     await _run(db, """
