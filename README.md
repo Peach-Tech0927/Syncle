@@ -73,7 +73,9 @@ Worker の環境変数に次の2つを設定します。ローカルでは `back
 
 ## Cron Triggers と Web Push の設定
 
-- **Cron Triggers** は `backend/wrangler.jsonc` の `triggers.crons` で毎分実行します。日程調整ジョブを追加するときも同じスケジュール処理（`backend/src/scheduled.py`）から呼び出します。日程調整の締切は日本時間（`Asia/Tokyo`）で判定します。 [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+- **Cron Triggers** は `backend/wrangler.jsonc` の `triggers.crons` で毎分実行します。日程調整ジョブは同じスケジュール処理（`backend/src/scheduled.py`）から呼び出し、締切は日本時間（`Asia/Tokyo`）で判定します。 [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+
+- **対面活動の自動受付** は日本時間の毎月10日09:05から19日23:59:59まで、翌月の調整回が未作成なら開始を試みます。`backend/wrangler.jsonc` の `vars.SCHEDULING_EXCLUDED_DATES` に、祝日や休館日を `"2027-01-01,2027-01-11"` のように日本時間の日付で指定します。空文字は除外日の指定なしです。設定が不正な場合は自動受付を見送り、ログに理由を記録します。開始済みの調整回には、設定変更後も受付開始時の候補日時と回答対象者が残ります。
 
 - **Discord 通知** は Cron が送信予定時刻を迎えた通知を投稿します。Bot トークンは Worker Secret `DISCORD_BOT_TOKEN`（`uv run --locked pywrangler secret put DISCORD_BOT_TOKEN`）に、既定の投稿先のチャンネル ID は `DISCORD_CHANNEL_ID` に設定します。ローカルでは `backend/.dev.vars` を使い、トークンが未設定なら送信しません。Bot には投稿先チャンネルの「チャンネルを見る」「メッセージを送信」「メッセージ履歴を読む」の権限が必要です（履歴は、タイムアウト後に投稿済みかどうかを照合するために読みます）。照合のため、投稿の最終行に通知の識別子（`-# 通知 xxxxxxxxxxxx`）が小さく表示されます。
 

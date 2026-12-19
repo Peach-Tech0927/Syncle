@@ -17,6 +17,7 @@ from api_app import app
 import auth
 from errors import ConflictError
 from schemas import OpenCycle
+from scheduled import run_scheduled
 from services import scheduling
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -319,6 +320,96 @@ def test_failed_registration_saves_nothing(client, db):
     with pytest.raises(sqlite3.IntegrityError, match="failed"):
         open_cycle(client, key="save")
     assert_nothing_saved(db)
+
+
+# Cron による受付開始
+
+def scheduled_open(db, value="2026-12-10T09:05:00+09:00", excluded_dates=""):
+    env = SimpleNamespace(DB=db, SCHEDULING_EXCLUDED_DATES=excluded_dates)
+    return run_scheduled(env, datetime.fromisoformat(value).astimezone(UTC))
+
+
+@pytest.mark.parametrize("scheduled_at", ["2026-12-10T09:04:59+09:00", "2026-12-20T00:00:00+09:00"])
+def test_cron_skips_outside_opening_window(db, set_now, scheduled_at):
+    asyncio.run(scheduled_open(db, scheduled_at))
+    assert_nothing_saved(db)
+
+
+def test_cron_skips_when_the_event_arrives_after_the_deadline(db, set_now):
+    set_now("2026-12-20T00:00:00+09:00")
+    asyncio.run(scheduled_open(db, "2026-12-19T23:59:00+09:00"))
+    assert_nothing_saved(db)
+
+
+def test_cron_opens_next_year_and_keeps_the_saved_snapshot(client, db, set_now):
+    asyncio.run(scheduled_open(db, excluded_dates="2027-01-01, 2027-01-11"))
+    assert client.get(PATH, params={"month": "2027-01"}).json() == {
+        "month": "2027-01", "cycles": [{
+            "id": "sch_202701", "kind": "activity", "title": "2027年1月の対面活動", "status": "collecting",
+        }],
+    }
+    cycle = client.get(f"{PATH}/sch_202701").json()["cycle"]
+    assert cycle["answer_deadline_at"] == "2026-12-19T23:59:59+09:00"
+    assert cycle["decision_deadline_at"] == "2026-12-20T23:59:59+09:00"
+    expected_days = [4, 5, 6, 7, 8, 12, 13, 14, 15, 18, 19, 20, 21, 22, 25, 26, 27, 28, 29]
+    assert cycle["candidates"] == [
+        {"id": f"cand_{day:02d}", "location": None, **times(f"{day:02d}", "17:00:00", "20:00:00")}
+        for day in expected_days
+    ]
+    assert [row["organizer_id"] for row in rows(db, "scheduling_cycle_members")] == ["a", "b"]
+
+    with db.connection:
+        db.connection.execute("UPDATE organizers SET access_scheduling = 1 WHERE id = 'c'")
+    asyncio.run(scheduled_open(db, "2026-12-10T09:06:00+09:00", excluded_dates="2027-01-04"))
+    assert client.get(f"{PATH}/sch_202701").json()["cycle"] == cycle
+
+
+@pytest.mark.parametrize("skip_reason", ["候補日が0件", "回答対象者が0人", "SCHEDULING_EXCLUDED_DATES"])
+def test_cron_logs_why_it_cannot_open(db, set_now, capsys, skip_reason):
+    excluded_dates = ""
+    if skip_reason == "候補日が0件":
+        excluded_dates = ",".join(f"2027-01-{day:02d}" for day in range(1, 32))
+    elif skip_reason == "回答対象者が0人":
+        with db.connection:
+            db.connection.execute("UPDATE organizers SET access_scheduling = 0")
+    else:
+        excluded_dates = "2027-02-29"
+    asyncio.run(scheduled_open(db, excluded_dates=excluded_dates))
+    assert_nothing_saved(db)
+    assert skip_reason in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("manual_first", [True, False])
+def test_cron_and_manual_start_share_one_cycle(db, set_now, manual_first):
+    async def start_both():
+        cron = scheduled_open(db)
+        manual = scheduling.open_cycle(db, "a", OpenCycle.model_validate(payload(times("16"))))
+        requests = (manual, cron) if manual_first else (cron, manual)
+        return await asyncio.gather(*requests, return_exceptions=True)
+
+    first, second = asyncio.run(start_both())
+    assert len(rows(db, "scheduling_cycles")) == 1
+    candidate_ids = [row["id"] for row in rows(db, "scheduling_candidates")]
+    if manual_first:
+        assert first.cycle.id == "sch_202701" and second is None
+        assert candidate_ids == ["cand_16"]
+    else:
+        assert first is None and isinstance(second, ConflictError)
+        assert second.body["error"]["code"] == "cycle_already_exists"
+        assert "cand_16" not in candidate_ids and len(candidate_ids) == 21
+
+
+def test_cron_retries_after_d1_batch_rolls_back(db, set_now, capsys):
+    db.connection.execute("""CREATE TRIGGER fail BEFORE INSERT ON scheduling_cycle_members
+                             BEGIN SELECT RAISE(ABORT, 'failed'); END""")
+    asyncio.run(scheduled_open(db))
+    assert_nothing_saved(db)
+    assert "自動受付に失敗しました" in capsys.readouterr().out
+
+    db.connection.execute("DROP TRIGGER fail")
+    asyncio.run(scheduled_open(db, "2026-12-19T23:59:00+09:00"))
+    assert rows(db, "scheduling_cycles")[0]["status"] == "collecting"
+    assert len(rows(db, "scheduling_cycle_members")) == 2
 
 
 # 認証と OpenAPI

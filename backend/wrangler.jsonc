@@ -25,6 +25,10 @@
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
+  "vars": {
+    // 自動受付の候補から外す日付。日本時間の YYYY-MM-DD をカンマ区切りで指定する。
+    "SCHEDULING_EXCLUDED_DATES": ""
+  },
   "triggers": {
     // Discord 通知の定期送信と再送。nonce による重複防止が効く間隔で実行する。
     "crons": ["* * * * *"]

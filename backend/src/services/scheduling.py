@@ -1,5 +1,6 @@
 """日程調整の一覧、受付準備、受付開始。認証済みの運営 ID は呼び出し側が渡す。"""
 
+from calendar import monthrange
 import datetime as dt
 from hashlib import sha256
 import json
@@ -8,7 +9,8 @@ from typing import Any
 from errors import (
     ANSWERS_CLOSED_BODY, CYCLE_EXISTS_BODY, IDEMPOTENCY_CONFLICT_BODY, ConflictError,
 )
-from schemas import JST, Candidate, Cycle, CycleEnvelope, CycleSetup, OpenCycle, Progress
+from schemas import JST, Candidate, CandidateTimes, Cycle, CycleEnvelope, CycleSetup, OpenCycle, Progress
+from services.d1 import run_batch
 
 OPEN_OPERATION = "open_scheduling_cycle"
 
@@ -49,6 +51,11 @@ async def list_cycles(db: Any, month: str) -> dict[str, Any]:
 async def _existing_cycle_id(db: Any, target_month: str) -> str | None:
     rows = await _rows(db, "SELECT id FROM scheduling_cycles WHERE target_month = ?", target_month)
     return rows[0]["id"] if rows else None
+
+
+async def _eligible_member_ids(db: Any) -> list[str]:
+    members = await _rows(db, "SELECT id FROM organizers WHERE access_scheduling = 1 ORDER BY id")
+    return [row["id"] for row in members]
 
 
 async def get_setup(db: Any, target_month: str) -> CycleSetup:
@@ -143,8 +150,7 @@ async def open_cycle(
         raise ConflictError(ANSWERS_CLOSED_BODY)
 
     # 回答対象者は、受付開始時点で日程調整の権限を持つ運営メンバー全員。
-    members = await _rows(db, "SELECT id FROM organizers WHERE access_scheduling = 1 ORDER BY id")
-    member_ids = [row["id"] for row in members]
+    member_ids = await _eligible_member_ids(db)
     envelope = CycleEnvelope(cycle=_build_cycle(data, len(member_ids)))
     statements = _insert_statements(db, envelope.cycle, member_ids)
     if idempotency_key:
@@ -154,7 +160,7 @@ async def open_cycle(
             VALUES (?, ?, ?, ?, 201, ?)
         """).bind(organizer_id, OPEN_OPERATION, idempotency_key, digest, envelope.model_dump_json()))
     try:
-        await db.batch(statements)
+        await run_batch(db, statements)
     except Exception:
         # 同時に届いた別のリクエストが先に登録した場合は、保存済みの内容から応答を決める。
         if await _existing_cycle_id(db, data.target_month):
@@ -163,3 +169,53 @@ async def open_cycle(
             return saved
         raise
     return envelope
+
+
+def _automatic_candidates(first_day: dt.date, excluded_dates: str) -> list[CandidateTimes]:
+    try:
+        values = excluded_dates.strip().split(",") if excluded_dates.strip() else []
+        excluded = {value.strip() for value in values}
+        if any(dt.date.fromisoformat(value).isoformat() != value for value in excluded):
+            raise ValueError
+    except (AttributeError, ValueError):
+        raise ValueError("SCHEDULING_EXCLUDED_DATES には YYYY-MM-DD 形式の日付をカンマ区切りで指定してください") from None
+
+    _, days = monthrange(first_day.year, first_day.month)
+    dates = (first_day.replace(day=day) for day in range(1, days + 1))
+    return [
+        CandidateTimes(starts_at=dt.datetime.combine(day, dt.time(17), JST),
+                       ends_at=dt.datetime.combine(day, dt.time(20), JST))
+        for day in dates if day.weekday() < 5 and day.isoformat() not in excluded
+    ]
+
+
+async def open_next_month(db: Any, scheduled_at: dt.datetime, excluded_dates: str) -> None:
+    """毎月10日09:05から回答締切まで、翌月の受付が未作成なら開始する。"""
+    local = scheduled_at.astimezone(JST).replace(microsecond=0)
+    first_day = dt.date(local.year + (local.month == 12), local.month % 12 + 1, 1)
+    target_month = first_day.isoformat()[:7]
+    opens_at = local.replace(day=10, hour=9, minute=5, second=0)
+    deadline, _ = cycle_deadlines(target_month)
+    if not opens_at <= local <= deadline or await _existing_cycle_id(db, target_month):
+        return
+
+    candidates = _automatic_candidates(first_day, excluded_dates)
+    if not candidates:
+        print(f"scheduling: {target_month} の自動受付を見送りました（候補日が0件）")
+        return
+    member_ids = await _eligible_member_ids(db)
+    if not member_ids:
+        print(f"scheduling: {target_month} の自動受付を見送りました（回答対象者が0人）")
+        return
+
+    data = OpenCycle(kind="activity", target_month=target_month, candidates=candidates)
+    cycle = _build_cycle(data, len(member_ids))
+    # 配信が遅れたイベントも、実行時点で締切済みなら書き込まない。
+    if _now().replace(microsecond=0) > deadline:
+        return
+    try:
+        await run_batch(db, _insert_statements(db, cycle, member_ids))
+    except Exception:
+        # 手動開始や別の Cron が先に作成した回をそのまま使う。
+        if not await _existing_cycle_id(db, target_month):
+            raise

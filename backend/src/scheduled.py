@@ -5,10 +5,16 @@ from typing import Any
 
 from discord_client import DiscordClient
 from services.discord_notifications import dispatch_due_notifications
+from services.scheduling import open_next_month
 from services.scheduling_aggregation import aggregate_due_cycles
 
 
 async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
+    try:
+        await open_next_month(env.DB, scheduled_at, getattr(env, "SCHEDULING_EXCLUDED_DATES", ""))
+    except Exception as exc:
+        print(f"scheduling: 翌月の自動受付に失敗しました: {exc}")
+
     # 毎分の Cron のうち、毎時05分のイベントで集計する。遅延時もイベントの予定時刻で判定する。
     if scheduled_at.minute == 5:
         try:
