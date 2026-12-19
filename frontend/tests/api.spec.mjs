@@ -108,6 +108,7 @@ test("GET /api/me rejects requests without a verified Cloudflare Access assertio
   }]) {
     const response = await request.get("/api/me", { headers });
     expect(response.status()).toBe(401);
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
     expect(await response.json()).toEqual({
       error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
     });

@@ -103,15 +103,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         """, [self.private, data])
         return data + "." + signature
 
-    async def request(self, token=None, *, target=app):
+    async def request(self, token=None, *, target=app, path="/api/me", extra_headers=()):
         headers = [(b"cf-access-authenticated-user-email", EMAIL.encode()),
                    (b"cookie", b"CF_Authorization=ignored")]
         if token is not None:
             headers.append((b"cf-access-jwt-assertion", token.encode()))
+        headers.extend(extra_headers)
         send = AsyncMock()
-        await target(dict(type="http", method="GET", path="/api/me", headers=headers,
-                          query_string=b"", env=self.env), AsyncMock(), send)
+        await target(dict(type="http", method="GET", path=path, headers=headers,
+                          query_string=b"month=2027-01", env=self.env), AsyncMock(), send)
         start, body = send.call_args_list
+        self.assertIn((b"cache-control", b"private, no-store"), start.args[0]["headers"])
         return start.args[0]["status"], json.loads(body.args[0]["body"])
 
     async def assert_unauthorized(self, token):
@@ -122,6 +124,11 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_assertion(self):
         await self.assert_unauthorized(None)
+
+    async def test_ambiguous_identity_is_rejected(self):
+        second = (b"cf-access-jwt-assertion", self.token(email="other@example.com").encode())
+        self.assertEqual((await self.request(self.token(), extra_headers=[second]))[0], 401)
+        self.env.DB.prepare.assert_not_called()
 
     async def test_invalid_header(self):
         for token in ["invalid", self.token(alg="HS256"), self.token(kid="unknown")]:
@@ -175,6 +182,15 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.request(self.token()), (200, {
             "email": EMAIL, "permissions": {"access_scheduling": False},
         }))
+
+    async def test_revoked_access_blocks_both_pages_with_a_still_valid_token(self):
+        token = self.token()
+        self.assertEqual((await self.request(token))[0], 200)
+        self.db.execute("UPDATE organizers SET access_scheduling=0")
+        for path in ("/api/scheduling", "/api/organizer/activity-candidates"):
+            with self.subTest(path=path):
+                status, data = await self.request(token, path=path)
+                self.assertEqual((status, data["error"]["code"]), (403, "forbidden"))
 
     async def test_scheduling_dependency(self):
         probe = FastAPI()

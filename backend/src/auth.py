@@ -4,7 +4,7 @@ import math
 import re
 import time
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
 from errors import AccessError
 from schemas import Organizer, OrganizerPermissions
@@ -81,13 +81,15 @@ async def _verified_email(token: str, issuer: str, audience: str) -> str:
     return email
 
 
-async def require_organizer(request: Request) -> Organizer:
-    token = request.headers.get("Cf-Access-Jwt-Assertion")
-    if not token:
+async def require_organizer(request: Request, response: Response) -> Organizer:
+    # 本人情報・日程・回答を共有キャッシュに残さず、毎回 D1 の現在の権限を確認する。
+    response.headers["Cache-Control"] = "private, no-store"
+    tokens = request.headers.getlist("Cf-Access-Jwt-Assertion")
+    if len(tokens) != 1 or not tokens[0]:
         raise AccessError(401)
     try:
         env = request.scope["env"]
-        email = await _verified_email(token, env.CF_ACCESS_ISSUER, env.CF_ACCESS_AUD)
+        email = await _verified_email(tokens[0], env.CF_ACCESS_ISSUER, env.CF_ACCESS_AUD)
     except Exception:
         # Fail closed on invalid input, missing bindings or unavailable signing keys.
         raise AccessError(401) from None
