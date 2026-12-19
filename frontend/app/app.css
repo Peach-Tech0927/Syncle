@@ -251,18 +251,9 @@ body {
 
 .calendar-school-note {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 2px 4px;
-}
-
-.calendar-note-category {
-  padding: 0 4px;
-  border: 1px solid var(--tkw-color-neutral-400);
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
 }
 
 .calendar-ended {

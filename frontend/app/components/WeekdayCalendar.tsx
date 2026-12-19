@@ -41,8 +41,8 @@ function CalendarDay({ date, today, items, notes }: ActivityList & { date: strin
         ))}
         {dayNotes.map((note, index) => note.category === "school" ? (
           <span className="calendar-note calendar-school-note" key={"school:" + index}>
-            <span className="calendar-note-category">学校関係</span>
-            {note.label}{note.description && "（" + note.description + "）"}
+            <span>{note.label}</span>
+            {note.description && <span>{"(" + note.description + ")"}</span>}
           </span>
         ) : (
           <span className="calendar-note" key={note.label + ":" + index}>{note.label}</span>
