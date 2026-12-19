@@ -31,6 +31,14 @@ for (const path of ["/health", "/health/db"]) {
   });
 }
 
+for (const path of ["/check", "/health/db"]) {
+  test(`deployment check accepts the local Worker at ${path}`, async ({ baseURL }) => {
+    await run("uv", ["run", "--locked", "python", "scripts/check_deployment.py", baseURL, path], {
+      cwd: backend,
+    });
+  });
+}
+
 test("Worker rejects unsupported methods and unknown API paths", async ({ request }) => {
   const unsupported = await request.post("/health");
   expect(unsupported.status()).toBe(405);
