@@ -44,6 +44,13 @@ export function CandidateCalendar({
                       <button
                         type="button"
                         onClick={() => onSelect(candidate.id)}
+                        style={{
+                          width: "100%",
+                          border: "1px solid #71717A",
+                          borderRadius: "8px",
+                          backgroundColor: "white",
+                          padding: "6px 4px",
+                        }}
                       >
                         {Number(candidate.starts_at.slice(8, 10))}
                         <div>
