@@ -1,58 +1,55 @@
 import { Link } from "react-router";
 import { TCard, TCardTitle, TIcon } from "tokiwagi-ui/react";
-import { activities, activityOccurrences, calendarNotes } from "../mock";
-import { calendarDate, localDateKey, makeDay } from "../utils/date";
+import { locationLabel, type ActivityList } from "../utils/activities";
+import { calendarDate, japanTime, localDateKey, makeDay } from "../utils/date";
 
 const weekdays = ["月", "火", "水", "木", "金"];
 
-function CalendarDay({ date, today }: { date: string; today: string }) {
-  const occurrence = activityOccurrences.find((entry) => entry.local_date === date);
-  const activity = occurrence && activities.find((entry) => entry.id === occurrence.activity_id);
-  const note = calendarNotes.find((entry) => entry.local_date === date);
+function CalendarDay({ date, today, items, notes }: ActivityList & { date: string; today: string }) {
+  const entries = items.flatMap((activity) =>
+    activity.occurrences.filter((occurrence) => occurrence.date === date).map((occurrence) => ({ activity, occurrence })),
+  );
+  const dayNotes = notes.filter((note) => note.date === date);
   const day = Number(date.slice(-2));
   const past = date < today;
-  const current = date === today;
-  const state = past ? "past" : activity ? "scheduled" : "open";
-  const dayLabel = (
-    <time className="calendar-day-number" dateTime={date} aria-current={current ? "date" : undefined}>
-      <span className="calendar-desktop-date">{day}</span>
-      <span className="calendar-mobile-date">{makeDay(date)}</span>
-    </time>
-  );
+  const state = past ? "past" : entries.length > 0 ? "scheduled" : "open";
 
-  if (!activity || !occurrence) {
-    return (
-      <div className="calendar-day" data-state={state}>
-        {dayLabel}
-        {note && <span className="calendar-note">{note.label}</span>}
-      </div>
-    );
-  }
-
-  const location = activity.location_json;
   return (
-    <Link
-      className="calendar-day calendar-day-link"
-      data-state={state}
-      to={`/activities/${activity.id}?date=${date}`}
-    >
-      {dayLabel}
-      <span className="calendar-day-details">
-        <strong>{location ? `${location.building}${location.room}` : activity.title}</strong>
-        {occurrence.starts_at && (
-          <span className="calendar-time">
-            {occurrence.starts_at}{occurrence.ends_at && `〜${occurrence.ends_at}`}
-          </span>
-        )}
-        {past && <span className="calendar-note calendar-ended">終了</span>}
-        {note && <span className="calendar-note">{note.label}</span>}
-      </span>
-      <span className="calendar-chevron"><TIcon name="chevron-right" size={16} /></span>
-    </Link>
+    <div className="calendar-day" data-state={state}>
+      <time className="calendar-day-number" dateTime={date} aria-current={date === today ? "date" : undefined}>
+        <span className="calendar-desktop-date">{day}</span>
+        <span className="calendar-mobile-date">{makeDay(date)}</span>
+      </time>
+      <div className="calendar-entries">
+        {entries.map(({ activity, occurrence }, index) => (
+          <Link
+            key={activity.id + ":" + index}
+            className="calendar-day-link calendar-entry"
+            to={"/activities/" + encodeURIComponent(activity.id) + "?date=" + date}
+          >
+            <span className="calendar-day-details">
+              <strong>{activity.kind === "activity" ? locationLabel(activity) ?? activity.title : activity.title}</strong>
+              {occurrence.starts_at && (
+                <span className="calendar-time">
+                  {japanTime(occurrence.starts_at)}{occurrence.ends_at && "〜" + japanTime(occurrence.ends_at)}
+                </span>
+              )}
+              {(past || activity.status === "completed") && <span className="calendar-note calendar-ended">終了</span>}
+            </span>
+            <span className="calendar-chevron"><TIcon name="chevron-right" size={16} /></span>
+          </Link>
+        ))}
+        {dayNotes.map((note) => <span className="calendar-note" key={note.label}>{note.label}</span>)}
+      </div>
+    </div>
   );
 }
 
-export function WeekdayCalendar({ year, month, today }: { year: number; month: number; today: string }) {
+export function WeekdayCalendar({ year, month, today, items, notes }: ActivityList & {
+  year: number;
+  month: number;
+  today: string;
+}) {
   const firstWeekday = calendarDate(year, month, 1).getDay();
   const lastDay = calendarDate(year, month + 1, 0).getDate();
   const weeks = Array.from({ length: Math.ceil((firstWeekday + lastDay) / 7) }, (_, week) =>
@@ -73,7 +70,7 @@ export function WeekdayCalendar({ year, month, today }: { year: number; month: n
             <tr key={week.find((date) => date !== null)}>
               {week.map((date, column) => (
                 <td key={weekdays[column]}>
-                  {date && <CalendarDay date={date} today={today} />}
+                  {date && <CalendarDay date={date} today={today} items={items} notes={notes} />}
                 </td>
               ))}
             </tr>
@@ -81,7 +78,7 @@ export function WeekdayCalendar({ year, month, today }: { year: number; month: n
         </tbody>
       </table>
       <ul className="weekday-agenda" aria-labelledby="weekday-title">
-        {dates.map((date) => <li key={date}><CalendarDay date={date} today={today} /></li>)}
+        {dates.map((date) => <li key={date}><CalendarDay date={date} today={today} items={items} notes={notes} /></li>)}
       </ul>
     </TCard>
   );

@@ -39,3 +39,22 @@ export function eventDateLabels(dates: string[]) {
   }
   return [first, ...remaining].map(makeDate);
 }
+
+const japanDateFormatter = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const japanTimeFormatter = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+export function japanDateKey(date: Date) {
+  const parts = japanDateFormatter.formatToParts(date);
+  const year = parts.find((part) => part.type === "year")!.value.padStart(4, "0");
+  const month = parts.find((part) => part.type === "month")!.value;
+  const day = parts.find((part) => part.type === "day")!.value;
+  return year + "-" + month + "-" + day;
+}
+
+export function japanTime(timestamp: string) {
+  return japanTimeFormatter.format(new Date(timestamp));
+}

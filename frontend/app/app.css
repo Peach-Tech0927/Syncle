@@ -199,8 +199,24 @@ body {
   background: var(--tkw-color-neutral-100);
 }
 
-.calendar-day-link:hover {
-  border-color: currentColor;
+.calendar-entries {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.calendar-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.calendar-entry:hover {
+  text-decoration: underline;
 }
 
 .calendar-day-link:focus-visible {
@@ -224,6 +240,8 @@ body {
 .calendar-day-details {
   display: grid;
   gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .calendar-note {
@@ -241,8 +259,6 @@ body {
 }
 
 .calendar-chevron {
-  position: absolute;
-  inset: 8px 8px auto auto;
   display: flex;
   color: var(--tkw-color-neutral-1000);
 }
@@ -360,12 +376,11 @@ body {
 
   .calendar-day {
     display: grid;
-    grid-template-columns: 76px minmax(0, 1fr) 16px;
+    grid-template-columns: 76px minmax(0, 1fr);
     gap: 6px;
     min-height: 44px;
     padding: 8px;
   }
 
   .calendar-day-details { gap: 2px; }
-  .calendar-chevron { position: static; }
 }
