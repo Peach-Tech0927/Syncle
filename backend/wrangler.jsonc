@@ -26,6 +26,10 @@
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
+  "vars": {
+    // 自動受付の候補から外す日付。日本時間の YYYY-MM-DD をカンマ区切りで指定する。
+    "SCHEDULING_EXCLUDED_DATES": ""
+  },
   "env": {
     "production": {
       "name": "circle-battle-team-a",
@@ -41,6 +45,7 @@
         }
       ],
       "vars": {
+        "SCHEDULING_EXCLUDED_DATES": "",
         "CF_ACCESS_ISSUER": "https://peachtech0927.cloudflareaccess.com",
         "CF_ACCESS_AUD": "72c3c1725eddaade6c6a71685cd5059de57afaab72f3811179e037b3ad846cc5"
       }
