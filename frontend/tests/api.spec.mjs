@@ -89,6 +89,14 @@ test("GET /api/activities returns activities and notes saved in D1", async ({ re
     .toEqual([{ date: "2027-03-01", starts_at: null, ends_at: null }]);
 });
 
+test("GET /api/activities returns school events as notes with a category", async ({ request }) => {
+  const response = await request.get("/api/activities", { params: { month: "2027-04" } });
+  expect(response.status()).toBe(200);
+  expect((await response.json()).notes).toEqual([
+    { date: "2027-04-29", label: "祝日授業日", category: "school", description: "昭和の日" },
+  ]);
+});
+
 test("GET /api/activities returns empty lists for a month without data", async ({ request }) => {
   const month = "2027-01";
   const response = await request.get("/api/activities", { params: { month } });

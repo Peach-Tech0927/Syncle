@@ -131,3 +131,10 @@ test("Swagger UI renders the Worker schema and can execute the health check", as
   await expect(me.locator(".live-responses-table")).toContainText("401");
   await expect(me.locator(".live-responses-table")).toContainText("unauthenticated");
 });
+
+test("activity list shows school holiday class days in the weekday calendar", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-02-19T12:00:00+09:00"));
+  await page.goto("/check?month=2027-04");
+  const note = page.locator(".weekday-panel .calendar-school-note").filter({ hasText: "祝日授業日(昭和の日)" }).first();
+  await expect(note).toBeVisible();
+});

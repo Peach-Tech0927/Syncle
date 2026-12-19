@@ -26,7 +26,7 @@
 
 ## 月間一覧と掲載後の処理
 
-開催日は予定と別のテーブルに保存するため、複数日や月をまたぐイベントも同じ予定 ID で扱えます。月間一覧の `GET /api/activities` は日本時間でその月に開催日がある予定を1件ずつ返し、活動詳細の `GET /api/activities/{activity_id}` は予定の全開催日を返します。月間一覧の注記は `calendar_notes` から日付で取得します。
+開催日は予定と別のテーブルに保存するため、複数日や月をまたぐイベントも同じ予定 ID で扱えます。月間一覧の `GET /api/activities` は日本時間でその月に開催日がある予定を1件ずつ返し、活動詳細の `GET /api/activities/{activity_id}` は予定の全開催日を返します。月間一覧の注記は `calendar_notes` から日付で取得します。学年暦から取り込んだ学校関係の予定（`school_events`）も同じ注記として返し、`category: "school"` と祝日名などの `description` を付けます。
 
 共有カレンダーの登録状況は開催日ごと、通知ジョブは予定ごとに記録します。通知ジョブの状態は `pending`（待機中）、`sent`（送信済み）、`failed`（失敗）です。共有カレンダーへの連携対象外の予定は `google_calendar: null` となります。複数日にわたる予定では全開催日の登録に成功した時点で `registered` とし、最初の開催日へのリンクを返す案です。
 
@@ -52,6 +52,7 @@
 | `activities` | 掲載済みの対面活動・イベントと案内、対面活動の掲載元 |
 | `activity_occurrences` | 予定ごとの開催日と開始・終了時刻 |
 | `calendar_notes` | 月間一覧に表示する日付ごとの注記 |
+| `school_events` | 学年暦から取り込む学校関係の予定（祝日授業日など）。日付・種類・取り込み元の組で1件 |
 | `api_idempotency_keys` | 再送キー、リクエストのハッシュ、成功時の HTTP ステータスと応答本文 |
 | `calendar_event_syncs` | 開催日ごとの共有カレンダーの予定 ID、登録状況、再試行情報 |
 | `activity_notification_jobs` | 予定ごとの通知状況と再試行情報 |
@@ -82,7 +83,7 @@
 
 ## ER図
 
-図中の `PK` は主キー、`FK` は外部キー、`UK` は一意キーを表します。複数の列に `PK` が付いている場合は、その列の組が主キーです。`calendar_notes` は日付単位の注記を保存する独立したテーブルです。
+図中の `PK` は主キー、`FK` は外部キー、`UK` は一意キーを表します。複数の列に `PK` が付いている場合は、その列の組が主キーです。`calendar_notes` と `school_events` は日付単位の注記を保存する独立したテーブルです。
 
 ```mermaid
 erDiagram
@@ -159,6 +160,18 @@ erDiagram
     calendarNotes["calendar_notes"] {
         TEXT local_date PK
         TEXT label PK
+    }
+
+    schoolEvents["school_events"] {
+        TEXT local_date PK
+        TEXT event_type PK
+        TEXT source PK
+        TEXT title
+        TEXT description
+        INTEGER academic_year
+        TEXT source_url
+        TEXT created_at
+        TEXT updated_at
     }
 
     apiIdempotencyKeys["api_idempotency_keys"] {

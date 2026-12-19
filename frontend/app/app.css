@@ -249,6 +249,13 @@ body {
   font-size: 12px;
 }
 
+.calendar-school-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
 .calendar-ended {
   font-size: 11px;
   font-weight: 700;

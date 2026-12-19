@@ -27,8 +27,11 @@ export type ActivityDetail = Activity & {
 
 export type ActivityList = {
   items: Activity[];
-  notes: { date: string; label: string }[];
+  notes: CalendarNote[];
 };
+
+// category が school の注記は学校関係の予定（祝日授業日など）。description は祝日名などの補足。
+export type CalendarNote = { date: string; label: string; category?: "school"; description?: string };
 
 export function activityMonth(value: string | null) {
   const match = /^([0-9]{4})-(0?[1-9]|1[0-2])$/.exec(value ?? "");
