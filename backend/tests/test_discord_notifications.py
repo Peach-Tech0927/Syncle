@@ -423,7 +423,7 @@ class DiscordNotificationCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_scheduled_run_skips_without_token(self):
         await self.enqueue()
-        await run_scheduled(SimpleNamespace(DB=self.db, DISCORD_BOT_TOKEN=None))
+        await run_scheduled(SimpleNamespace(DB=self.db, DISCORD_BOT_TOKEN=None), START)
         self.assertEqual(self.row()["status"], "pending")
 
 

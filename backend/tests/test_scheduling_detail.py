@@ -1,12 +1,14 @@
-"""GET /api/scheduling/{cycle_id} のテスト。
+"""調整回の詳細 API と、定期集計の結果を取得するテスト。
 
 D1 の代わりに、マイグレーションを適用した SQLite を使う。Cloudflare Access の署名検証は
 test_auth.py で確認しているため、ここでは検証済みのメールアドレスだけを置き換える。
 """
 
+import asyncio
 import json
 import sqlite3
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -15,10 +17,13 @@ import auth
 from api_app import app
 from planned_api import PLANNED_PATHS, CycleEnvelope
 from routers.scheduling_detail import CYCLE_EXAMPLES
+from scheduled import run_scheduled
+from services.activity_candidates import list_activity_candidates
 
 BACKEND = Path(__file__).resolve().parents[1]
 CYCLE = "sch_202701"
 OTHER_CYCLE = "sch_202702"
+AFTER_DEADLINE = datetime.fromisoformat("2026-12-20T00:05:00+09:00")
 NOT_FOUND = {"error": {"code": "not_found", "message": "指定されたデータが見つかりません。"}}
 UNAUTHORIZED = {"error": {"code": "unauthenticated", "message": "運営ページでログインしてください。"}}
 FORBIDDEN = {"error": {"code": "forbidden", "message": "この操作を行う権限がありません。"}}
@@ -35,12 +40,19 @@ class Statement:
     def bind(self, *params):
         return Statement(self.connection, self.sql, params)
 
+    def execute(self):
+        return self.connection.execute(self.sql, self.params)
+
     async def first(self):
-        row = self.connection.execute(self.sql, self.params).fetchone()
+        row = self.execute().fetchone()
         return SimpleNamespace(**row) if row else None
 
     async def all(self):
-        return {"results": [dict(row) for row in self.connection.execute(self.sql, self.params)]}
+        return {"results": [dict(row) for row in self.execute()]}
+
+    async def run(self):
+        with self.connection:
+            self.execute()
 
 
 class Database:
@@ -53,6 +65,13 @@ class Database:
 
     def prepare(self, sql):
         return Statement(self.connection, sql)
+
+    async def batch(self, statements):
+        # 集計が同時に始まっても、各バッチは D1 と同様に一括で実行する。
+        await asyncio.sleep(0)
+        with self.connection:
+            for statement in statements:
+                statement.execute()
 
 
 class SchedulingDetailTests(unittest.IsolatedAsyncioTestCase):
@@ -162,6 +181,52 @@ class SchedulingDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.cycle())["my_response"], {
             "submitted_at": "2026-12-15T19:30:00+09:00", "available_candidate_ids": [],
         })
+
+    async def test_cron_counts_unanimous_candidates_once(self):
+        self.respond(CYCLE, "a", "2026-12-17T10:30:00Z", "cand_16", "cand_23", "cand_24")
+        self.respond(CYCLE, "b", "2026-12-18T10:30:00Z", "cand_16", "cand_23")
+        self.respond(CYCLE, "c", "2026-12-19T14:59:59Z", "cand_16", "cand_23")
+
+        await run_scheduled(self.env, datetime.fromisoformat("2026-12-19T23:05:00+09:00"))
+        await run_scheduled(self.env, datetime.fromisoformat("2026-12-20T00:04:00+09:00"))
+        self.assertEqual((await self.cycle())["status"], "collecting")
+
+        await asyncio.gather(run_scheduled(self.env, AFTER_DEADLINE), run_scheduled(self.env, AFTER_DEADLINE))
+        await run_scheduled(self.env, AFTER_DEADLINE)
+        cycle = await self.cycle()
+        self.assertEqual(cycle["status"], "aggregated")
+        self.assertEqual(cycle["result"], {"eligible_candidate_ids": ["cand_16", "cand_23"]})
+        candidates = (await list_activity_candidates(self.db, "2027-01")).items
+        self.assertEqual([(item.candidate_id, item.available_count) for item in candidates],
+                         [("cand_16", 3), ("cand_23", 3)])
+        self.assertEqual((await self.cycle(OTHER_CYCLE))["status"], "collecting")
+
+    async def test_cron_excludes_late_response(self):
+        self.respond(CYCLE, "a", "2026-12-19T14:59:59Z", "cand_23")
+        self.respond(CYCLE, "b", "2026-12-19T14:59:59Z", "cand_23")
+        self.respond(CYCLE, "c", "2026-12-19T15:00:00Z", "cand_23")
+
+        await run_scheduled(self.env, AFTER_DEADLINE)
+        cycle = await self.cycle()
+        self.assertEqual(cycle["status"], "no_match")
+        self.assertEqual(cycle["result"], {"reason": "no_eligible_candidate"})
+        self.assertEqual((await list_activity_candidates(self.db, "2027-01")).items, [])
+
+    async def test_cron_retries_after_final_update_fails(self):
+        for organizer in ("a", "b", "c"):
+            self.respond(CYCLE, organizer, "2026-12-19T14:59:59Z", "cand_23")
+        self.execute("""CREATE TRIGGER fail_finish BEFORE UPDATE ON scheduling_cycles
+                        WHEN NEW.status = 'aggregated'
+                        BEGIN SELECT RAISE(ABORT, 'test failure'); END""")
+
+        await run_scheduled(self.env, AFTER_DEADLINE)
+        self.assertEqual((await self.cycle())["status"], "processing")
+        result_count = self.db.connection.execute("SELECT COUNT(*) FROM scheduling_candidate_results").fetchone()[0]
+        self.assertEqual(result_count, 0)
+
+        self.execute("DROP TRIGGER fail_finish")
+        await run_scheduled(self.env, datetime.fromisoformat("2026-12-20T01:05:00+09:00"))
+        self.assertEqual((await self.cycle())["result"], {"eligible_candidate_ids": ["cand_23"]})
 
     async def test_organizer_outside_members_can_view(self):
         # 受付開始後に追加された運営は、回答対象者に含まれないが閲覧できる。
