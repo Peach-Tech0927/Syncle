@@ -70,7 +70,9 @@ export function Scheduling() {
         <p>
           {Number(month.slice(0, 4))}年{Number(month.slice(5, 7))}月
         </p>
-        <span className="status-label">受付中</span>
+        {mockCycle.target_month === month && (
+          <span className="status-label">受付中</span>
+        )}
       </div>
 
       {mockCycle.target_month === month ? (
