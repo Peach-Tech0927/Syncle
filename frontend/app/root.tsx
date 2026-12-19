@@ -1,6 +1,12 @@
 import { useEffect, type ReactNode } from "react";
-import { Outlet, Scripts } from "react-router";
+import { Links, Outlet, Scripts } from "react-router";
+import "tokiwagi-ui/card.css";
+import "tokiwagi-ui/header.css";
+import "tokiwagi-ui/link-button.css";
+import "tokiwagi-ui/link.css";
+import "tokiwagi-ui/text.css";
 import { Header } from "./components/Header";
+import "./app.css";
 
 export function Layout({ children }: { children: ReactNode }) {
   return (
@@ -12,6 +18,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="icon" href="/icon-192.png" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
+        <Links />
       </head>
       <body>
         {children}
