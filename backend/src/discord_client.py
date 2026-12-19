@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 API_BASE = "https://discord.com/api/v10"
 TIMEOUT_SECONDS = 10
@@ -44,8 +45,16 @@ class NotFound:
     """照合した範囲に投稿済みのメッセージがない。"""
 
 
+@dataclass(frozen=True)
+class Done:
+    """投稿以外の操作（リアクションの付与、取得、編集）に成功した。data は応答の JSON。"""
+
+    data: Any = None
+
+
 PostResult = Posted | Retryable | Rejected
 FindResult = Posted | NotFound | Retryable | Rejected
+ActionResult = Done | Retryable | Rejected
 
 
 def _json(body: str) -> Any:
@@ -71,6 +80,17 @@ def _lookup_failure(status: int, body: str, data: Any) -> Retryable | Rejected:
     """照合の失敗。照合は投稿しないため、uncertain は付けない。"""
     if 200 <= status < 300:
         return Retryable(f"HTTP {status}: 応答を読み取れません")
+    result = _failure(status, body, data)
+    if isinstance(result, Retryable):
+        return Retryable(result.reason, result.retry_after)
+    return result
+
+
+def _action_result(status: int, body: str) -> ActionResult:
+    """投稿以外の操作の応答を分類する。いずれも繰り返しても結果が変わらない操作のため uncertain は付けない。"""
+    data = _json(body)
+    if 200 <= status < 300:
+        return Done(data)
     result = _failure(status, body, data)
     if isinstance(result, Retryable):
         return Retryable(result.reason, result.retry_after)
@@ -197,3 +217,35 @@ class DiscordClient:
         except Exception as exc:  # noqa: BLE001
             return Retryable(f"投稿済みメッセージの照合に失敗しました: {exc}")
         return Rejected("照合する範囲のメッセージが多すぎるため、投稿済みか確認できません")
+
+    async def _action(self, method: str, path: str, body: Any = None) -> ActionResult:
+        try:
+            status, text = await self._request(method, path, body)
+        except TimeoutError:
+            return Retryable("Discord API がタイムアウトしました")
+        except Exception as exc:  # noqa: BLE001
+            return Retryable(f"Discord API への接続に失敗しました: {exc}")
+        return _action_result(status, text)
+
+    async def add_reaction(self, channel_id: str, message_id: str, emoji: str) -> ActionResult:
+        """メッセージに Bot のリアクションを付ける。付与済みでも成功する。
+
+        チャンネルの「リアクションの追加」権限が必要。
+        """
+        return await self._action(
+            "PUT", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(emoji, safe='')}/@me"
+        )
+
+    async def get_message(self, channel_id: str, message_id: str) -> ActionResult:
+        """メッセージを取得する。Done.data の reactions に絵文字ごとの件数と Bot 自身が付けたかが入る。"""
+        result = await self._action("GET", f"/channels/{channel_id}/messages/{message_id}")
+        if isinstance(result, Done) and not isinstance(result.data, dict):
+            return Retryable("メッセージの応答を読み取れません")
+        return result
+
+    async def edit_message(self, channel_id: str, message_id: str, content: str) -> ActionResult:
+        """Bot が投稿したメッセージの本文を書き換える。メンションは通知しない。"""
+        return await self._action(
+            "PATCH", f"/channels/{channel_id}/messages/{message_id}",
+            {"content": content, "allowed_mentions": {"parse": []}},
+        )

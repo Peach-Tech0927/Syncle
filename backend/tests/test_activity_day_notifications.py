@@ -102,7 +102,8 @@ class DayOfActivityNotificationTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(row["send_at"] == "2027-02-20T01:00:00Z" for row in rows))
         self.assertTrue(all(row["channel_id"] == "123456789" for row in rows))
         self.assertEqual(json.loads(rows[0]["payload_json"])["content"], (
-            "**本日の対面活動のお知らせ**\n活動名: 対面活動\n時刻: 17:00〜20:00\n会場: 9号館 405号室"
+            "**本日の対面活動のお知らせ**\n活動名: 対面活動\n時刻: 17:00〜20:00\n会場: 9号館 405号室\n"
+            "✅ 参加 / ❌ 不参加 のリアクションで出欠を教えてください"
         ))
         self.assertIn("時刻: 19:00〜\n会場: 3号館 101号室", json.loads(rows[1]["payload_json"])["content"])
 
@@ -155,7 +156,8 @@ class MessagePayloadTest(unittest.TestCase):
             {"date": "2027-02-20", "starts_at": None, "ends_at": None},
         )
         self.assertEqual(payload["content"], (
-            "**本日の対面活動のお知らせ**\n活動名: 対面活動\n時刻: 未定\n会場: 未定"
+            "**本日の対面活動のお知らせ**\n活動名: 対面活動\n時刻: 未定\n会場: 未定\n"
+            "✅ 参加 / ❌ 不参加 のリアクションで出欠を教えてください"
         ))
 
     def test_notification_id(self):

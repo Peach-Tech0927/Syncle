@@ -12,6 +12,8 @@ from errors import (
 from schemas import JST, Candidate, CandidateTimes, Cycle, CycleEnvelope, CycleSetup, OpenCycle, Progress
 from services.d1 import run_batch
 
+from services.scheduling_open_notifications import NoticeSettings, opened_notification_statement
+
 OPEN_OPERATION = "open_scheduling_cycle"
 
 
@@ -137,8 +139,12 @@ def _insert_statements(db: Any, cycle: Cycle, member_ids: list[str]) -> list[Any
 
 async def open_cycle(
     db: Any, organizer_id: str, data: OpenCycle, idempotency_key: str | None = None,
+    notice: NoticeSettings | None = None,
 ) -> CycleEnvelope:
-    """調整回、候補日時、回答対象者を一括登録する。登録できない場合は ConflictError を送出する。"""
+    """調整回、候補日時、回答対象者を一括登録する。登録できない場合は ConflictError を送出する。
+
+    notice を渡すと、受付開始の Discord 通知も同じ一括処理で予約する。
+    """
     # 候補の順序や時差の表記だけが異なる再送は、同じ内容として扱う。
     digest = sha256(data.model_dump_json().encode()).hexdigest()
     if idempotency_key and (saved := await _replay(db, organizer_id, idempotency_key, digest)):
@@ -159,6 +165,9 @@ async def open_cycle(
                 (organizer_id, operation, "key", request_hash, response_status, response_json)
             VALUES (?, ?, ?, ?, 201, ?)
         """).bind(organizer_id, OPEN_OPERATION, idempotency_key, digest, envelope.model_dump_json()))
+    # 登録と同じ一括処理で予約するため、受付開始が確定した回にだけ通知が1件残る。
+    if notification := opened_notification_statement(db, notice, envelope.cycle, _now()):
+        statements.append(notification)
     try:
         await run_batch(db, statements)
     except Exception:
