@@ -75,6 +75,9 @@ def extract_holiday_class_days(raw_text: str) -> list[SchoolEvent]:
     events: list[SchoolEvent] = []
     listed = 0
     for line in text.splitlines():
+        # PDF の文字配置によって見出しとコロンの間にも空白が入る（例「祝日授業日 :」）。
+        # 見出し・日付・祝日名に空白は含まれないので、行の空白をすべて除いてから探す。
+        line = re.sub(r"\s+", "", line)
         start = line.find(LABEL)
         if start < 0:
             continue

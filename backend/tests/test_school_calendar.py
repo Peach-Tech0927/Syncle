@@ -38,6 +38,15 @@ def test_extracts_only_holiday_class_days_of_2026():
     ]
 
 
+def test_space_between_label_and_colon_is_read():
+    """見出しとコロンの間に空白があっても読み飛ばさず、3件すべて返す。"""
+    text = CALENDAR_2026.replace("祝日授業日：7/20（月）海の日", "祝日授業日 ：7/20（月）海の日")
+    assert "祝日授業日 ：7/20" in text
+    assert [event.local_date for event in school.extract_holiday_class_days(text)] == [
+        "2026-04-29", "2026-07-20", "2026-10-12",
+    ]
+
+
 def test_january_to_march_belong_to_the_next_year_and_multiple_entries_are_read():
     text = "2027年度 学年暦\n祝日授業日：1/10（月）成人の日、2/11（金）建国記念の日、後期授業終了：1/21（金）\n"
     assert dates(school.extract_holiday_class_days(text)) == [
