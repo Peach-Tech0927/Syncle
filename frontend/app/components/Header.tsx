@@ -1,6 +1,7 @@
 import { useMatch } from "react-router";
 import { THeader, THeaderLink, THeaderSection, TIcon } from "tokiwagi-ui/react";
 import { useAppLink } from "../utils/navigation";
+import { LogoutButton } from "./LogoutButton";
 
 const pages = [
   { to: "/check", label: "活動一覧", icon: "calendar" },
@@ -26,7 +27,7 @@ function HeaderLink({ to, label, icon }: (typeof pages)[number]) {
   );
 }
 
-export function Header() {
+export function Header({ showLogout = false }: { showLogout?: boolean }) {
   const login = useMatch("/login") !== null;
 
   return (
@@ -39,6 +40,11 @@ export function Header() {
         </span>
         <span>対面活動 bot</span>
       </THeaderSection>
+      {showLogout && (
+        <THeaderSection position="right" className="app-logout-row">
+          <LogoutButton placement="header" />
+        </THeaderSection>
+      )}
       {!login && (
         <THeaderSection position="left" row={2} className="app-nav-row">
           <nav aria-label="画面メニュー">

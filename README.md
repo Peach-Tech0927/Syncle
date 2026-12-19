@@ -47,6 +47,10 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 
 活動一覧と詳細は公開し、日程登録と日程調整は運営メンバーに限定します。公開画面から運営画面を選ぶと、`GET /api/me` で権限を確認します。未認証の場合は `/login` から保護されたページをブラウザーで開きます。直接リンクの場合は先に Access が認証を求めます。確認コードの送信・再送・照合は Cloudflare が行い、認証後は指定した月、タブ、調整回に戻ります。
 
+日程登録・日程調整の右上にある「ログアウト」から、確認後に [Cloudflare Access のログアウト](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#log-out-as-a-user) を実行します。権限不足の画面からも同じ操作ができます。未保存の入力内容は失われ、同じ Access チームの他のアプリからもログアウトします。発行済みのトークンが無効になるまでに 20〜30 秒かかることがあります。
+
+ログアウト後は公開の活動一覧に戻ります。操作したタブの `sessionStorage` に確認待ちの印だけを残し、一覧で一度だけ `GET /api/me` を呼んで未認証になったことを確認します。ストレージが使えない場合もログアウトを実行しますが、完了通知は表示しません。
+
 ### Access の設定
 
 1. Cloudflare Zero Trust の ID プロバイダーに [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) を追加します。

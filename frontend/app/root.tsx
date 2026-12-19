@@ -5,7 +5,6 @@ import "tokiwagi-ui/header.css";
 import "tokiwagi-ui/link-button.css";
 import "tokiwagi-ui/link.css";
 import "tokiwagi-ui/text.css";
-import { Header } from "./components/Header";
 import "./app.css";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -41,10 +40,5 @@ export default function App() {
     }
   }, []);
 
-  return (
-    <>
-      <Header />
-      <Outlet />
-    </>
-  );
+  return <Outlet />;
 }

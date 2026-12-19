@@ -5,6 +5,31 @@ export const accessOrigin = import.meta.env.DEV && import.meta.env.VITE_ACCESS_O
   ? new URL(import.meta.env.VITE_ACCESS_ORIGIN).origin
   : "";
 
+const pendingLogout = "organizer-logout-pending";
+
+export function logout() {
+  const origin = accessOrigin || window.location.origin;
+  const url = new URL("/cdn-cgi/access/logout", origin);
+  url.searchParams.set("returnTo", new URL("/check", origin).href);
+  try {
+    sessionStorage.setItem(pendingLogout, "1");
+  } catch {
+    // ストレージが無効でも Access のログアウトは実行する。
+  }
+  window.location.replace(url.href);
+}
+
+// Access から戻ったタブでだけ、ログアウトが反映されたことを確認する。
+export function confirmPendingLogout(signal: AbortSignal) {
+  try {
+    if (!sessionStorage.getItem(pendingLogout)) return null;
+    sessionStorage.removeItem(pendingLogout);
+  } catch {
+    return null;
+  }
+  return checkOrganizerAccess(signal).then((access) => access === "login").catch(() => false);
+}
+
 export async function organizerFetch(path: string, init?: RequestInit) {
   const headers = new Headers(init?.headers);
   // Access にセッション切れを 401 で返すよう伝え、ログイン画面への転送もここで止める。

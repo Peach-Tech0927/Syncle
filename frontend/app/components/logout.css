@@ -1,0 +1,86 @@
+@import "tokiwagi-ui/button.css";
+
+.app-logout-row.tkw-header-section {
+  height: 52px;
+}
+
+.app-logout-row .tkw-header-button {
+  height: 44px;
+  padding-inline: 8px;
+  gap: 6px;
+  border-radius: 9px;
+  color: var(--tkw-color-neutral-600);
+  font: 700 13px/1.5 var(--app-font);
+}
+
+.logout-dialog {
+  box-sizing: border-box;
+  width: min(350px, 100% - 28px);
+  padding: 20px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 16px;
+  background: var(--tkw-color-neutral-0);
+  color: var(--tkw-color-neutral-900);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 14%);
+  white-space: normal;
+  font: 400 14px/1.65 var(--app-font);
+}
+
+.logout-dialog::backdrop {
+  background: rgb(33 23 30 / 36%);
+}
+
+.logout-dialog h2,
+.logout-actions,
+.logout-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logout-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.logout-dialog p {
+  margin: 12px 0 0;
+  color: var(--tkw-color-neutral-600);
+}
+
+.logout-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+
+.logout-actions .tkw-button[data-size="sm"] {
+  min-height: 44px;
+  border-color: var(--tkw-color-neutral-400);
+  border-radius: 9px;
+  box-shadow: none;
+  font: 700 14px/1.5 var(--app-font);
+}
+
+.logout-actions .tkw-button[data-tone="rose"] {
+  --tkw-button-bg: #f184b7;
+  --tkw-button-hover-bg: #f572ae;
+  --tkw-button-active-bg: #f561a6;
+  border-color: transparent;
+  color: var(--tkw-color-primary-rose-on-subtle);
+}
+
+.logout-notice {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.logout-notice svg {
+  color: var(--tkw-color-primary-green-on-subtle);
+}
+
+@media (max-width: 350px) {
+  .logout-dialog { padding-inline: 14px; }
+  .logout-actions .tkw-button[data-size="sm"] { padding-inline: 8px; }
+}

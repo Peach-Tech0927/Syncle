@@ -1,5 +1,6 @@
 import { Link, useLocation, useSearchParams } from "react-router";
 import { TCard, TCardTitle, TLinkButton } from "tokiwagi-ui/react";
+import { LogoutButton } from "../components/LogoutButton";
 import { accessOrigin } from "../utils/organizer";
 import "./login.css";
 
@@ -32,9 +33,7 @@ export default function Login() {
               <TCardTitle as="h2">運営権限がありません</TCardTitle>
               <p>このアカウントでは{page}を利用できません。運営メンバーとして登録したアカウントでログインし直してください。</p>
             </div>
-            <TLinkButton href="/cdn-cgi/access/logout" tone="neutral-0" weight="bold">
-              ログアウトする
-            </TLinkButton>
+            <LogoutButton placement="forbidden" />
           </>
         ) : failed ? (
           <>
