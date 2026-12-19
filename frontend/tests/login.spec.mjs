@@ -79,3 +79,126 @@ test("login never navigates to an arbitrary return URL", async ({ page }) => {
     await expect(page.getByRole("link", { name: /Cloudflare Access/ })).toHaveAttribute("href", "/adjust");
   }
 });
+
+for (const width of [390, 1280]) {
+  test(`organizer can cancel or confirm logout and history rechecks access at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let authenticated = true;
+    let checks = 0;
+    let candidates = 0;
+    const logouts = [];
+    await page.route("**/api/me", (route) => {
+      checks++;
+      return authenticated ? route.fulfill({ json: identity }) : route.fulfill({ status: 401 });
+    });
+    await page.route("**/api/organizer/activity-candidates?*", (route) => {
+      candidates++;
+      return route.fulfill({ json: { items: [] } });
+    });
+    // ローカル Worker の手前で Access によるセッション終了と公開画面への転送を再現する。
+    const destination = new URL("/check", baseURL).href;
+    await page.route("**/cdn-cgi/access/logout*", (route) => {
+      const request = route.request();
+      logouts.push({ url: request.url(), navigation: request.isNavigationRequest() });
+      authenticated = false;
+      return route.fulfill({ status: 302, headers: { location: destination } });
+    });
+
+    const logout = page.getByRole("banner").getByRole("button", { name: "ログアウト" });
+    const dialog = page.getByRole("dialog", { name: "ログアウトしますか？" });
+    await page.goto("/check");
+    await expect(page.getByRole("link", { name: "日程登録" })).toBeVisible();
+    await expect(logout).toHaveCount(0);
+    expect(checks).toBe(0);
+    await page.getByRole("link", { name: "日程登録" }).click();
+    await page.getByRole("tab", { name: "イベント" }).click();
+    const title = page.getByLabel("イベント名");
+    await title.fill("冬の交流会");
+    await expect(logout).toBeInViewport({ ratio: 1 });
+    const box = await logout.boundingBox();
+    expect(box.x).toBeGreaterThan(width / 2);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    await logout.click();
+    await expect(dialog).toContainText("保存していない入力内容");
+    await expect(dialog).toContainText("他のアプリからもログアウト");
+    const cancel = dialog.getByRole("button", { name: "キャンセル" });
+    await expect(cancel).toBeFocused();
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await cancel.click();
+    await expect(logout).toBeFocused();
+    await expect(title).toHaveValue("冬の交流会");
+    await logout.click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(title).toHaveValue("冬の交流会");
+    expect(logouts).toEqual([]);
+    expect(checks).toBe(1);
+
+    await logout.click();
+    await dialog.getByRole("button", { name: "ログアウトする" }).click();
+    await expect(page).toHaveURL(destination);
+    await expect(page.getByRole("status").filter({ hasText: "ログアウトしました" })).toBeVisible();
+    expect(logouts).toEqual([{
+      url: new URL("/cdn-cgi/access/logout?returnTo=" + encodeURIComponent(destination), baseURL).href,
+      navigation: true,
+    }]);
+    await expect(logout).toHaveCount(0);
+    expect(checks).toBe(2);
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
+    await expect(title).toHaveCount(0);
+    await expect(logout).toHaveCount(0);
+    expect(candidates).toBe(1);
+    await page.getByRole("link", { name: "活動一覧に戻る" }).click();
+    await expect(page.getByRole("heading", { name: /年.*月/ }).first()).toBeVisible();
+    await expect(page.getByText("ログアウトしました")).toHaveCount(0);
+    await page.getByRole("link", { name: "日程調整" }).click();
+    await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
+    expect(checks).toBe(4);
+  });
+}
+
+test("adjustment only shows logout after authorization and does not claim success for a valid session", async ({ page }) => {
+  let allow;
+  const pending = new Promise((resolve) => { allow = resolve; });
+  await page.route("**/api/me", async (route) => {
+    await pending;
+    return route.fulfill({ json: identity });
+  });
+  await page.route("**/api/scheduling/*", (route) => route.fulfill({ status: 503 }));
+  await page.route("**/cdn-cgi/access/logout*", (route) => route.fulfill({
+    status: 302, headers: { location: "/check" },
+  }));
+  await page.goto("/adjust?cycle=sch_202701");
+  const logout = page.getByRole("button", { name: "ログアウト", exact: true });
+  await expect(page.getByRole("status")).toContainText("運営権限を確認しています");
+  await expect(logout).toHaveCount(0);
+  allow();
+  await logout.click();
+  await page.getByRole("dialog").getByRole("button", { name: "ログアウトする" }).click();
+  await expect(page.getByRole("alert")).toContainText("ログアウトを確認できませんでした");
+  await expect(page.getByText("ログアウトしました")).toHaveCount(0);
+});
+
+test("a failed logout check does not block the public list or report success", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await page.goto("/register");
+  await page.getByRole("button", { name: "ログアウトする" }).click();
+  const verification = page.waitForRequest("**/api/me");
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  await page.route("**/api/me", async (route) => {
+    await pending;
+    return route.abort();
+  });
+  await page.route("**/cdn-cgi/access/logout*", (route) => route.fulfill({
+    status: 302, headers: { location: "/check" },
+  }));
+  await page.getByRole("dialog").getByRole("button", { name: "ログアウトする" }).click();
+  await verification;
+  await expect(page.getByRole("heading", { name: /年.*月/ }).first()).toBeVisible();
+  await expect(page.getByText("ログアウトしました")).toHaveCount(0);
+  finish();
+  await expect(page.getByRole("alert")).toContainText("ログアウトを確認できませんでした");
+  await expect(page.getByText("ログアウトしました")).toHaveCount(0);
+});
