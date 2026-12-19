@@ -11,7 +11,10 @@ router = APIRouter()
     "/api/me",
     tags=["運営認証"],
     summary="ログイン中の運営メンバー",
-    description="Cloudflare Access の認証情報から本人を特定する。",
+    description=(
+        "Cloudflare Access の署名付き JWT を検証し、D1 に登録された本人の権限を返す。"
+        "日程登録と日程調整の利用には permissions.access_scheduling が true であることが必要。"
+    ),
     operation_id="get_organizer_identity",
     response_description="メールアドレスと権限。",
     openapi_extra={"security": [{"CloudflareAccess": []}]},

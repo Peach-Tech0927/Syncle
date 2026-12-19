@@ -160,10 +160,6 @@
   font-size: 14px;
 }
 
-.scheduling-gate-card {
-  max-width: 460px;
-}
-
 .scheduling-error {
   padding: 9px 12px;
   border-radius: 8px;

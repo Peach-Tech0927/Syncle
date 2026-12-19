@@ -1,0 +1,92 @@
+.login-header.app-header .tkw-header__scroll:first-child,
+.login-header .app-brand-row.tkw-header-section {
+  height: 58px;
+}
+
+.login-header .app-brand-row {
+  gap: 10px;
+  font: 700 16px/22px var(--app-font);
+}
+
+.login-header .app-brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #fdedf5;
+}
+
+.login-page {
+  display: grid;
+  gap: 12px;
+  max-width: 460px;
+  margin-inline: auto;
+  padding: 18px 16px 28px;
+}
+
+.login-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-heading h1 {
+  margin: 0;
+  font: 700 26px/36px var(--app-font);
+}
+
+.login-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 99px;
+  padding: 3px 9px;
+  background: var(--tkw-color-neutral-100);
+  color: var(--tkw-color-neutral-800);
+  font: 700 12px/17px var(--app-font);
+}
+
+.login-card.tkw-card {
+  display: grid;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 14px;
+  background: var(--tkw-color-neutral-0);
+}
+
+.login-card .tkw-card-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.login-card p {
+  margin: 6px 0 0;
+  color: var(--tkw-color-neutral-600);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.login-card .tkw-button.tkw-link-button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 9px;
+  box-shadow: none;
+  font: 700 14px/1.5 var(--app-font);
+}
+
+.login-card .tkw-link-button[data-tone="rose"] {
+  --tkw-button-bg: #f184b7;
+  border-color: transparent;
+  color: var(--tkw-color-primary-rose-on-subtle);
+}
+
+.login-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--tkw-color-primary-rose-on-subtle);
+}

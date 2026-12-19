@@ -27,19 +27,25 @@ function HeaderLink({ to, label, icon }: (typeof pages)[number]) {
 }
 
 export function Header() {
+  const login = useMatch("/login") !== null;
+
   return (
-    <THeader className="app-header" rowLabels={{ 2: "画面メニュー" }}>
+    <THeader className={login ? "app-header login-header" : "app-header"} rowLabels={{ 2: "画面メニュー" }}>
       <THeaderSection position="left" className="app-brand-row">
         <span className="app-brand-icon">
-          <TIcon name="calendar-check" size={20} />
+          {login
+            ? <img src="/scheduling-icons/calendar-check.svg" alt="" width={24} height={24} />
+            : <TIcon name="calendar-check" size={20} />}
         </span>
         <span>対面活動 bot</span>
       </THeaderSection>
-      <THeaderSection position="left" row={2} className="app-nav-row">
-        <nav aria-label="画面メニュー">
-          {pages.map((page) => <HeaderLink key={page.to} {...page} />)}
-        </nav>
-      </THeaderSection>
+      {!login && (
+        <THeaderSection position="left" row={2} className="app-nav-row">
+          <nav aria-label="画面メニュー">
+            {pages.map((page) => <HeaderLink key={page.to} {...page} />)}
+          </nav>
+        </THeaderSection>
+      )}
     </THeader>
   );
 }

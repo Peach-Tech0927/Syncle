@@ -19,7 +19,7 @@ uv run --locked pywrangler d1 migrations apply DB --local
 uv run --locked pywrangler dev --local
 ```
 
-ローカル D1 は Wrangler が用意します。`backend/wrangler.jsonc` の `database_id` はローカル用の仮 ID です。本番へデプロイするときは Cloudflare で作成した D1 の ID に置き換えます。 [D1 のローカル開発](https://developers.cloudflare.com/d1/best-practices/local-development/)
+ローカル D1 は Wrangler が用意します。`backend/wrangler.jsonc` のトップレベルはローカル用の仮 ID、本番用の D1 は `env.production` に設定しています。 [D1 のローカル開発](https://developers.cloudflare.com/d1/best-practices/local-development/)
 
 ## 起動と D1 接続の確認
 
@@ -45,10 +45,44 @@ uv run --locked pywrangler d1 execute circle-battle-team-a-db --local --command 
 
 ## Cloudflare Access と本人確認
 
+活動一覧と詳細は公開し、日程登録と日程調整は運営メンバーに限定します。公開画面から運営画面を選ぶと、`GET /api/me` で権限を確認します。未認証の場合は `/login` から保護されたページをブラウザーで開きます。直接リンクの場合は先に Access が認証を求めます。確認コードの送信・再送・照合は Cloudflare が行い、認証後は指定した月、タブ、調整回に戻ります。
+
+### Access の設定
+
+1. Cloudflare Zero Trust の ID プロバイダーに [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) を追加します。
+2. [セルフホスト型のアプリケーション](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) を1つ作り、同じホストの `/register`、`/adjust`、`/api/me`、`/api/organizer`、`/api/scheduling` を保護します。配下のパスも対象です。Cookie Path Attribute はオフにして、画面と API で同じ認証を使います。`/login`、`/check`、`/activities/*`、`/api/activities` とその配下、静的ファイルは公開します。
+3. ログイン方法は One-time PIN のみにします。[Allow ポリシー](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/) の Include には Emails で個別の許可アドレスを指定します。Everyone やログイン方法だけを Include にすると対象が広がります。
+
 Worker の環境変数に次の2つを設定します。ローカルでは `backend/.dev.vars` を使います。
 
 - `CF_ACCESS_ISSUER` はチームの発行者 URL（例 `https://team.cloudflareaccess.com`、末尾のスラッシュなし）
 - `CF_ACCESS_AUD` は対象の Access アプリケーションの Audience タグ
+
+### 運営メンバーの登録・停止
+
+Access の許可リストと D1 の両方を設定します。次の SQL はサンプルです。対象のデータベースを確認し、メールアドレスを Access が返す値に置き換えて実行します。実際のアドレスはリポジトリに保存しません。
+
+```sql
+-- 登録または再開。登録済みの場合は既存の ID と回答履歴を維持する。
+INSERT INTO organizers (id, email, access_scheduling)
+VALUES (lower(hex(randomblob(16))), 'organizer@example.com', 1)
+ON CONFLICT(email) DO UPDATE SET access_scheduling = 1;
+```
+
+停止時は D1 で対象者の `access_scheduling` を `0` に更新し、Access の許可リストからも外します。D1 の判定は運営 API の呼び出しごとに行うので、発行済みの JWT が有効な間も権限の変更が反映されます。
+
+### 認証の確認
+
+ローカルのフロントエンドから実際のメール認証を試す場合は、次のコマンドで開発サーバーを起動します。
+
+```sh
+cd frontend
+VITE_ACCESS_ORIGIN=https://circle-battle-team-a.peach-tech.dev npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+[ローカルの日程登録](http://127.0.0.1:5173/register) を開き、「Cloudflare Access でログイン」を選択します。認証後は [本番の日程登録](https://circle-battle-team-a.peach-tech.dev/register) に移動します。Cookie は本番ホストでのみ扱います。ここから登録や回答を行うと本番の D1 が更新されます。`VITE_ACCESS_ORIGIN` は開発サーバーでのみ使用します。
+
+本番への再デプロイは、リポジトリのルートで `(cd frontend && npm run build)`、続いて `(cd backend && uv run --locked pywrangler deploy --env production --keep-vars)` を実行します。Access アプリケーションを作り直した場合は、先に `env.production.vars` の発行者と Audience タグを更新します。
 
 ブラウザーの認証は `CF_Authorization` Cookie を使います。Worker は Access が付けた `Cf-Access-Jwt-Assertion` を受け取り、設定した発行者の `/cdn-cgi/access/certs` の公開鍵で RS256 署名を検証します。発行者、対象アプリ、有効期限、メールアドレスも確認します。ローカルで Access を経由せずに `GET /api/me` を呼ぶと、Cookie やメールのヘッダーがあっても `401` になります。
 

@@ -1,3 +1,5 @@
+import { organizerFetch } from "../../utils/organizer";
+
 export type CycleStatus = "collecting" | "processing" | "aggregated" | "no_match";
 
 export type CycleSummary = {
@@ -44,7 +46,7 @@ export class SchedulingApiError extends Error {
 }
 
 export async function schedulingRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: "no-store", ...init });
+  const response = await organizerFetch(path, init);
   if (!response.ok) {
     const body = await response.json().catch(() => null) as {
       error?: { code?: string; message?: string };
