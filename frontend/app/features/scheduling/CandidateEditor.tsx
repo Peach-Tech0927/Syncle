@@ -33,7 +33,7 @@ function monthWeeks(month: string) {
       const day = week * 7 + column - offset + 1;
       return day >= 1 && day <= length ? day : null;
     }),
-  );
+  ).filter((a) => a.some((b) => b !==null));
 }
 
 function candidateDateLabel(date: string) {
