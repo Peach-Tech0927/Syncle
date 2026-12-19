@@ -86,20 +86,6 @@ async def todays_activities(env: Any, today: date) -> list[tuple[dict[str, Any],
     ]
 
 
-async def cancel_deleted_activity_notices(env: Any, local_date: date) -> None:
-    """その日の当日案内のうち、予定が削除された未送信の予約を取り消す。
-
-    予定の削除は未送信の案内を同じバッチで取り消す。この関数は、削除より前に予定を取得した
-    Cron が削除の後に予約した場合に備えて、予約の後に呼び出す。
-    """
-    suffix = f":day_of:{local_date.isoformat()}"
-    await env.DB.prepare("""
-        DELETE FROM discord_notifications
-        WHERE id LIKE 'activity:%' AND substr(id, -length(?1)) = ?1 AND status = 'pending'
-          AND NOT EXISTS (SELECT 1 FROM activities AS a WHERE 'activity:' || a.id || ?1 = discord_notifications.id)
-    """).bind(suffix).run()
-
-
 async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None = None) -> int:
     """日本時間10時から CATCH_UP の間なら、当日の対面活動の案内を予約する。
 
@@ -116,12 +102,12 @@ async def enqueue_day_of_activity_notifications(env: Any, now: datetime | None =
             # 出欠の件数を書き込んでも上限に収まるよう、長い活動名は末尾を省略する。
             content = fit_content(message_payload(item, occurrence)["content"], notification_ref(key))
             payload = {"content": content}
-            if await enqueue_notification(env, key, payload, send_at):
+            # 一覧の取得後に予定が削除された場合は予約しない。
+            if await enqueue_notification(env, key, payload, send_at, activity_id=item["id"]):
                 created += 1
             # 予約済みの通知にも登録する（登録済みなら何もしない）。
             await register_poll(env.DB, key, current.date(), send_at)
         except ValueError as exc:
             # 1件の不備（本文が長すぎるなど）で他の活動の案内を止めない。
             print(f"discord: 当日案内 {item['id']} を予約できませんでした: {exc}")
-    await cancel_deleted_activity_notices(env, current.date())
     return created

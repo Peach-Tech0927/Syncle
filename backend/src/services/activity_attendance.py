@@ -113,10 +113,14 @@ def count_reactions(message: dict[str, Any]) -> tuple[int, int]:
 
 
 async def register_poll(db, notification_id: str, event_date: date, start_at: datetime) -> None:
-    """当日案内の出欠を登録する。登録済みなら何もしない。start_at 以降にリアクションを付ける。"""
+    """当日案内の出欠を登録する。登録済みなら何もしない。start_at 以降にリアクションを付ける。
+
+    当日案内が予約されていない場合（予定の削除で取り消された場合など）も何もしない。
+    """
     await db.prepare("""
         INSERT INTO activity_attendance_polls (notification_id, event_date, reaction_next_attempt_at)
-        VALUES (?, ?, ?)
+        SELECT ?1, ?2, ?3
+        WHERE EXISTS (SELECT 1 FROM discord_notifications WHERE id = ?1)
         ON CONFLICT (notification_id) DO NOTHING
     """).bind(notification_id, event_date.isoformat(), utc_text(start_at)).run()
 

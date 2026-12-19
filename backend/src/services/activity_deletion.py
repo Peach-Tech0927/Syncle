@@ -10,11 +10,15 @@ from services.d1 import run_batch
 
 # 当日案内の通知 ID は activity:{activity_id}:day_of:{YYYY-MM-DD}。予定 ID に `_` が含まれるため、
 # LIKE ではなく先頭の一致で探す。
-CANCEL_DAY_OF_SQL = """
-DELETE FROM discord_notifications
+UNSENT_DAY_OF = """
+SELECT id FROM discord_notifications
 WHERE substr(id, 1, length(?1)) = ?1 AND status IN ('pending', 'failed')
 """
-# 外部キーの参照元（子テーブル）から順に削除する。
+# 外部キーの参照元（子テーブル）から順に削除する。出欠は取り消す当日案内の分だけ削除する。
+CANCEL_SQL = (
+    f"DELETE FROM activity_attendance_polls WHERE notification_id IN ({UNSENT_DAY_OF})",
+    f"DELETE FROM discord_notifications WHERE id IN ({UNSENT_DAY_OF})",
+)
 DELETE_SQL = (
     """
     DELETE FROM calendar_event_syncs
@@ -22,8 +26,8 @@ DELETE_SQL = (
     """,
     "DELETE FROM activity_occurrences WHERE activity_id = ?",
     "DELETE FROM activity_notification_jobs WHERE activity_id = ?",
-    "DELETE FROM activities WHERE id = ?",
 )
+DELETE_ACTIVITY_SQL = "DELETE FROM activities WHERE id = ? RETURNING id"
 
 
 def day_of_prefix(activity_id: str) -> str:
@@ -32,11 +36,13 @@ def day_of_prefix(activity_id: str) -> str:
 
 
 async def delete_activity(db, activity_id: str) -> bool:
-    """予定を削除する。予定がなければ何もせず False を返す。"""
-    exists = await db.prepare("SELECT id FROM activities WHERE id = ?").bind(activity_id).first()
-    if not exists:
-        return False
-    statements = [db.prepare(CANCEL_DAY_OF_SQL).bind(day_of_prefix(activity_id))]
+    """予定を削除する。予定がなければ何も削除せず False を返す。
+
+    削除の可否はバッチ内で予定を削除できたかで判定する。同じ予定への削除が重なっても、
+    予定を削除できるのは1つのバッチだけなので、ほかのリクエストは False になる。
+    """
+    statements = [db.prepare(sql).bind(day_of_prefix(activity_id)) for sql in CANCEL_SQL]
     statements += [db.prepare(sql).bind(activity_id) for sql in DELETE_SQL]
-    await run_batch(db, statements)
-    return True
+    statements.append(db.prepare(DELETE_ACTIVITY_SQL).bind(activity_id))
+    results = await run_batch(db, statements)
+    return len(results[-1].results) > 0

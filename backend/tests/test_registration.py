@@ -53,8 +53,10 @@ class Database:
         # Let competing callers finish their reads before either transaction commits.
         await asyncio.sleep(0)
         with self.connection:
-            for statement in statements:
-                statement.execute()
+            return [
+                SimpleNamespace(results=[SimpleNamespace(**row) for row in statement.execute().fetchall()])
+                for statement in statements
+            ]
 
 
 UNTIMED = {"date": "2027-02-01", "starts_at": None, "ends_at": None}

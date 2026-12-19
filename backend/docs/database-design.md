@@ -34,9 +34,9 @@
 
 ### 予定の削除
 
-`DELETE /api/organizer/activities/{activity_id}` は、日程調整の権限がある運営メンバーが掲載済みの予定を物理削除する API です。外部キーの参照元から順に、`calendar_event_syncs`、`activity_occurrences`、`activity_notification_jobs`、`activities` の行を1つのバッチで削除します。対面活動を削除すると `(cycle_id, candidate_id)` の組が空くため、候補日は `GET /api/organizer/activity-candidates` で `unregistered` に戻り、もう一度掲載できます。存在しない ID と削除済みの ID には `404` を返します。
+`DELETE /api/organizer/activities/{activity_id}` は、日程調整の権限がある運営メンバーが掲載済みの予定を物理削除する API です。外部キーの参照元から順に、`calendar_event_syncs`、`activity_occurrences`、`activity_notification_jobs`、`activities` の行を1つのバッチで削除します。対面活動を削除すると `(cycle_id, candidate_id)` の組が空くため、候補日は `GET /api/organizer/activity-candidates` で `unregistered` に戻り、もう一度掲載できます。存在しない ID と削除済みの ID には `404` を返します。`activities` の DELETE が削除した行数で判定するため、同じ予定への削除が重なっても `204` を返すのは1件だけです。
 
-同じバッチで、`discord_notifications` のうち ID が `activity:{activity_id}:day_of:` で始まり、状態が `pending` か `failed` の当日案内を削除します。送信済み（`sent`）の投稿と、送信中（`sending`）の通知は残します。削除後は月間一覧に予定が含まれないため、Cron は当日案内を予約しません。Cron が削除前に一覧を取得し、削除後に予約した場合に備え、予約の後に、予定が残っていないその日の未送信の当日案内を取り消します。掲載時の `api_idempotency_keys` は残すため、同じキーで掲載を再送しても予定は作り直されません。
+同じバッチで、`discord_notifications` のうち ID が `activity:{activity_id}:day_of:` で始まり、状態が `pending` か `failed` の当日案内と、その `activity_attendance_polls` を削除します。送信済み（`sent`）の投稿と、送信中（`sending`）の通知、それらの出欠は残します。削除後は月間一覧に予定が含まれないため、Cron は当日案内を予約しません。Cron が削除前に一覧を取得していた場合に備え、当日案内の予約は予定が残っているかの確認と同じ INSERT 文で行い、出欠は予約済みの当日案内がある場合だけ登録します。掲載時の `api_idempotency_keys` は残すため、同じキーで掲載を再送しても予定は作り直されません。
 
 ## テーブル一覧
 
