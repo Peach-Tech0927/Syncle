@@ -84,3 +84,33 @@
   .logout-dialog { padding-inline: 14px; }
   .logout-actions .tkw-button[data-size="sm"] { padding-inline: 8px; }
 }
+
+.tkw-button.detail-delete {
+  justify-self: end;
+  min-width: 75px;
+}
+
+.delete-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 12px 0 0;
+}
+
+.delete-summary dt {
+  color: var(--tkw-color-neutral-600);
+}
+
+.delete-summary dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.logout-dialog .delete-error {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--tkw-color-semantic-error-subtle);
+  color: var(--tkw-color-semantic-error-on-subtle);
+  font-weight: 700;
+}

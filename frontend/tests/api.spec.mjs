@@ -204,6 +204,25 @@ test("POST /api/organizer/activities requires Cloudflare Access and documents va
   });
 });
 
+test("DELETE /api/organizer/activities/{activity_id} requires Cloudflare Access and keeps the activity", async ({ request }) => {
+  const document = await (await request.get("/openapi.json")).json();
+  const operation = document.paths["/api/organizer/activities/{activity_id}"].delete;
+  expect(operation["x-implementation-status"]).toBeUndefined();
+  expect(operation.operationId).toBe("delete_activity");
+  expect(operation.security).toEqual([{ CloudflareAccess: [] }]);
+  expect(Object.keys(operation.responses).sort()).toEqual(["204", "401", "403", "404"]);
+  expect(operation.responses["204"].content).toBeUndefined();
+  expect(operation.parameters).toContainEqual(expect.objectContaining({ name: "activity_id", in: "path", required: true }));
+
+  // Access を経由しないローカル Worker では、削除する前に 401 を返す。
+  const response = await request.delete("/api/organizer/activities/act_no_room");
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({
+    error: { code: "unauthenticated", message: "運営ページでログインしてください。" },
+  });
+  expect((await request.get("/api/activities/act_no_room")).status()).toBe(200);
+});
+
 test("PUT /api/scheduling/{cycle_id}/my-response requires Cloudflare Access and documents valid examples", async ({ request }) => {
   const document = await (await request.get("/openapi.json")).json();
   const operation = document.paths["/api/scheduling/{cycle_id}/my-response"].put;
