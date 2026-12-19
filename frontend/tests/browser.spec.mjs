@@ -4,6 +4,57 @@ import { expect, test } from "@playwright/test";
 const require = createRequire(import.meta.url);
 const appName = "対面活動自動化 bot";
 
+test("activity list navigates by month and returns from activity detail in the SPA", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-19T12:00:00+09:00"));
+  await page.goto("/check?month=2026-12");
+  await expect(page.getByRole("heading", { name: "2026年12月" })).toBeVisible();
+  const previousMonth = page.getByRole("button", { name: "前の月" });
+  const thisMonth = page.getByRole("button", { name: "今月に戻る" });
+  const nextMonth = page.getByRole("button", { name: "次の月" });
+  await previousMonth.focus();
+  await page.keyboard.press("Tab");
+  await expect(thisMonth).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nextMonth).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "2027年1月" })).toBeVisible();
+  await expect(page).toHaveURL(/month=2027-01$/);
+
+  await previousMonth.click();
+  await expect(page.getByRole("heading", { name: "2026年12月" })).toBeVisible();
+  await thisMonth.click();
+  await expect(page.getByRole("heading", { name: "2026年11月" })).toBeVisible();
+
+  await page.evaluate(() => { document.documentElement.dataset.spaNavigation = "active"; });
+  const activity = page.getByRole("link", { name: /9号館405号室/ }).first();
+  await activity.click();
+  await expect(page).toHaveURL(/\/activities\/act-1\?date=2026-11-02$/);
+  await expect(page.getByRole("heading", { name: "活動詳細" })).toBeVisible();
+  await page.getByRole("link", { name: "閉じる" }).click();
+  await expect(page).toHaveURL(/\/check\?month=2026-11$/);
+  await page.getByRole("link", { name: "日程登録" }).click();
+  await expect(page.getByRole("heading", { name: "日程を登録する" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("link", { name: "日程登録" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("html")).toHaveAttribute("data-spa-navigation", "active");
+});
+
+test("mobile activity list shows the agenda and links to a directly accessible weekend event", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-11-19T12:00:00+09:00"));
+  await page.goto("/check?month=2026-11");
+  await expect(page.getByRole("list", { name: "平日の予定" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "平日の予定" })).toBeHidden();
+  await page.getByRole("link", { name: /欅祭/ }).click();
+  await expect(page).toHaveURL(/\/activities\/act-2\?date=2026-11-21$/);
+  await expect(page.getByRole("heading", { name: "欅祭" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("list", { name: "開催日程" })).toContainText("〜22日（日）");
+  await page.getByRole("link", { name: "閉じる" }).click();
+  await expect(page.getByRole("heading", { name: "2026年11月" })).toBeVisible();
+  await page.getByRole("button", { name: "次の月" }).click();
+  await expect(page.getByText("今月の土日の活動はありません。")).toBeVisible();
+});
+
 test("Worker serves the home page and the PWA registers its Service Worker", async ({ page }) => {
   const response = await page.goto("/");
   expect(response.status()).toBe(200);
