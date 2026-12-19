@@ -1,4 +1,5 @@
 import { japanDateKey, japanTime, makeDate } from "../../utils/date";
+import { organizerFetch } from "../../utils/organizer";
 
 export type RegistrationCandidate = {
   cycle_id: string;
@@ -44,7 +45,7 @@ export class RegistrationError extends Error {
 }
 
 async function registrationRequest<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: "no-store", ...init });
+  const response = await organizerFetch(path, init);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new RegistrationError(
