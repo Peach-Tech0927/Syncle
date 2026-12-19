@@ -47,7 +47,9 @@
       "vars": {
         "SCHEDULING_EXCLUDED_DATES": "",
         "CF_ACCESS_ISSUER": "https://peachtech0927.cloudflareaccess.com",
-        "CF_ACCESS_AUD": "72c3c1725eddaade6c6a71685cd5059de57afaab72f3811179e037b3ad846cc5"
+        "CF_ACCESS_AUD": "72c3c1725eddaade6c6a71685cd5059de57afaab72f3811179e037b3ad846cc5",
+        // Discord の通知に載せる画面のリンクの起点。
+        "APP_ORIGIN": "https://circle-battle-team-a.peach-tech.dev"
       }
     }
   },

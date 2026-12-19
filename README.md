@@ -149,4 +149,6 @@ GitHub の **Actions → CI** で最新の `main` の実行を開き、失敗し
 
   対面活動の当日案内は、日本時間10時から1時間の間の Cron が当日開催の確定済みの対面活動を調べ、活動・開催日ごとに1件予約します（`services/activity_day_notifications.py`）。投稿先は `DISCORD_CHANNEL_ID` です。投稿後に Bot が「✅ 参加」「❌ 不参加」のリアクションを付け、開催日の間は5分ごとに Bot 自身の分を除いた件数を同じ投稿に書き込みます（`services/activity_attendance.py`）。このため Bot には「リアクションの追加」の権限も必要です。
 
+  日程調整の受付開始は、調整回の登録と同じ一括処理で通知を1件予約します（`services/scheduling_open_notifications.py`）。日本時間12時までに開始した回は当日12時、12時を過ぎて開始した回は翌日12時に、回答画面のリンク（`{APP_ORIGIN}/adjust?cycle={調整回ID}`）と回答締切を投稿します。毎分の Cron は送信処理の前に、受付中かつ締切前でない回の通知を投稿せずに `failed`（`last_error` に「送信対象外」）とします。リンクの起点は `APP_ORIGIN`（本番は `wrangler.jsonc` の `env.production.vars`、ローカルは `backend/.dev.vars`）に設定し、`APP_ORIGIN` か `DISCORD_CHANNEL_ID` が未設定なら予約せずに受付だけを開始します。
+
 - **Web Push** は `backend/.dev.vars.example` に VAPID の公開鍵・秘密鍵・連絡先の変数名を用意しています。通知送信を実装する段階で、送信用 TypeScript Worker と Service Binding を設定し、VAPID 秘密鍵は送信側の Worker Secret に登録します。スマートフォンでの検証は HTTPS で行い、iPhone ではホーム画面に追加したアプリを起動します。 [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [iPhone の Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
