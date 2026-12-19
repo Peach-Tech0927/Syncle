@@ -1,24 +1,45 @@
-import { NavLink } from "react-router";
+import { useMatch } from "react-router";
+import { THeader, THeaderLink, THeaderSection, TIcon } from "tokiwagi-ui/react";
+import { useAppLink } from "../utils/navigation";
 
-const linkStyle = ({ isActive }: { isActive: boolean }) => ({
-  textDecoration: isActive ? "underline" : "none",
-});
+const pages = [
+  { to: "/check", label: "活動一覧", icon: "calendar" },
+  { to: "/register", label: "日程登録", icon: "calendar-plus" },
+  { to: "/adjust", label: "日程調整", icon: "calendar-edit" },
+] as const;
+
+function HeaderLink({ to, label, icon }: (typeof pages)[number]) {
+  const link = useAppLink(to);
+  const current = useMatch(to) !== null;
+  const detail = useMatch("/activities/:id") !== null;
+
+  return (
+    <THeaderLink
+      {...link}
+      tone="rose"
+      aria-current={current ? "page" : undefined}
+      active={detail && to === "/check" ? true : undefined}
+    >
+      <TIcon name={icon} size={20} />
+      {label}
+    </THeaderLink>
+  );
+}
 
 export function Header() {
   return (
-    <header>
-      <p>対面活動 bot</p>
-      <nav style={{ display: "flex", gap: "16px" }}>
-        <NavLink to="/check" style={linkStyle}>
-          活動一覧
-        </NavLink>
-        <NavLink to="/register" style={linkStyle}>
-          日程登録
-        </NavLink>
-        <NavLink to="/adjust" style={linkStyle}>
-          日程調整
-        </NavLink>
-      </nav>
-    </header>
+    <THeader className="app-header" rowLabels={{ 2: "画面メニュー" }}>
+      <THeaderSection position="left" className="app-brand-row">
+        <span className="app-brand-icon">
+          <TIcon name="calendar-check" size={20} />
+        </span>
+        <span>対面活動 bot</span>
+      </THeaderSection>
+      <THeaderSection position="left" row={2} className="app-nav-row">
+        <nav aria-label="画面メニュー">
+          {pages.map((page) => <HeaderLink key={page.to} {...page} />)}
+        </nav>
+      </THeaderSection>
+    </THeader>
   );
 }

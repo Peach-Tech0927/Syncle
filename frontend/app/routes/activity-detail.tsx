@@ -1,97 +1,81 @@
-import { useParams, useSearchParams, Link } from "react-router";
+import { useParams, useSearchParams } from "react-router";
+import { TCard, TCardTitle, TLink, TLinkButton, TText } from "tokiwagi-ui/react";
 import { activities, activityOccurrences } from "../mock";
-import { makeDate } from "../utils/date";
+import { eventDateLabels, localDateKey, makeDate } from "../utils/date";
+import { useAppLink } from "../utils/navigation";
 
 export default function ActivityDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const date = searchParams.get("date");
-  const activity = activities.find((a) => a.id === id);
-
-  if (!activity) {
-    return (
-      <>
-        <p>活動が見つかりません</p>
-        <Link to="/check">一覧に戻る</Link>
-      </>
-    );
-  }
-
+  const activity = activities.find((entry) => entry.id === id);
   const occurrence = activityOccurrences.find(
-    (o) => o.activity_id === activity.id && o.local_date === date,
+    (entry) => entry.activity_id === activity?.id && entry.local_date === date,
   );
+  const backLink = useAppLink(occurrence ? `/check?month=${occurrence.local_date.slice(0, 7)}` : "/check");
 
-  if (!occurrence) {
+  if (!activity || !occurrence) {
     return (
-      <>
-        <p>開催日が見つかりません</p>
-        <Link to="/check">一覧に戻る</Link>
-      </>
+      <main className="page-shell detail-page">
+        <TCard className="surface-card detail-card">
+          <TCardTitle as="h1" className="detail-title">
+            {activity ? "開催日が見つかりません" : "活動が見つかりません"}
+          </TCardTitle>
+          <TLink {...backLink}>一覧に戻る</TLink>
+        </TCard>
+      </main>
     );
   }
 
-  const month = occurrence.local_date.slice(0, 7);
+  const isEvent = activity.kind === "event";
+  const location = activity.location_json;
+  const eventOccurrences = isEvent ? activityOccurrences.filter((entry) => entry.activity_id === activity.id) : [];
+  const showEventDates = isEvent && eventOccurrences.every((entry) => !entry.starts_at && !entry.ends_at);
 
   return (
-    <div
-      style={{
-        border: "3px solid #e3e3e6",
-        borderRadius: "16px",
-        padding: "32px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <h1 style={{ fontSize: "24px", margin: "0px" }}>{activity.title}</h1>
-        <Link
-          to={`/check?month=${month}`}
-          style={{
-            border: "2px solid #e3e3e6",
-            borderRadius: "999px",
-            padding: "8px 20px",
-            textDecoration: "none",
-            color: "inherit",
-          }}
-        >
-          閉じる
-        </Link>
-      </div>
-      <p>
-        {makeDate(occurrence.local_date)}
-        <span style={{ marginLeft: "1.0em" }}>
-          {occurrence.starts_at &&
-            `${occurrence.starts_at}～${occurrence.ends_at ?? ""}`}
-        </span>
-      </p>
-      <p style={{ fontWeight: "bold", fontSize: "20px" }}>
-        {activity.location_json &&
-          `${activity.location_json.building}${activity.location_json.room}`}
-      </p>
-      {activity.notice && (
-        <>
-          <p style={{ fontWeight: "bold" }}>当日の案内</p>
-          <p>{activity.notice}</p>
-        </>
-      )}
-      {activity.links.length > 0 && (
-        <>
-          <p style={{ fontWeight: "bold" }}>関連リンク</p>
-          <ul>
-            {activity.links.map((l) => (
-              <li key={l.url}>
-                <a href={l.url} target="_blank" rel="noopener noreferrer">
-                  {l.label}
-                </a>
-              </li>
+    <main className="page-shell detail-page" aria-labelledby="detail-title">
+      <TCard as="article" className="surface-card detail-card">
+        <div className="detail-heading">
+          <TCardTitle as="h1" id="detail-title" className="detail-title">
+            {isEvent ? activity.title : "活動詳細"}
+          </TCardTitle>
+          <TLinkButton {...backLink} size="sm" tone="neutral-0" weight="bold" className="compact-action detail-close">
+            閉じる
+          </TLinkButton>
+        </div>
+        {showEventDates ? (
+          <ul className="detail-event-dates" aria-label="開催日程">
+            {eventDateLabels(eventOccurrences.map((entry) => entry.local_date)).map((label) => (
+              <li key={label}>{label}</li>
             ))}
           </ul>
-        </>
-      )}
-    </div>
+        ) : (
+          <div className="detail-date">
+            <time dateTime={occurrence.local_date}>{makeDate(occurrence.local_date)}</time>
+            {occurrence.starts_at && (
+              <span>{occurrence.starts_at}{occurrence.ends_at && `〜${occurrence.ends_at}`}</span>
+            )}
+          </div>
+        )}
+        {location && <TText className="detail-location" as="p" weight="bold">{location.building}{location.room}</TText>}
+        {!isEvent && occurrence.local_date < localDateKey(new Date()) && <p className="status-label">終了</p>}
+        {activity.notice && (
+          <section className="detail-section">
+            <h2>{isEvent ? "イベントの案内" : "当日の案内"}</h2>
+            <TText as="p" tone="muted">{activity.notice}</TText>
+          </section>
+        )}
+        {activity.links.length > 0 && (
+          <section className="detail-section">
+            <h2>関連リンク</h2>
+            <ul>
+              {activity.links.map((link) => (
+                <li key={link.url}><TLink href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</TLink></li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </TCard>
+    </main>
   );
 }

@@ -1,61 +1,57 @@
+import { TCard, TCardActionArea, TCardTitle, TText } from "tokiwagi-ui/react";
 import { activityOccurrences, activities } from "../mock";
-import { makeDate } from "../utils/date";
-import { Link } from "react-router";
+import { calendarDate, eventDateLabels } from "../utils/date";
+import { useAppLink } from "../utils/navigation";
 
-export function WeekendEvent({ year, month }: { year: number; month: number }) {
-  const weekendOccurrences = activityOccurrences.filter((o) => {
-    const [y, m, day] = o.local_date.split("-").map((p) => Number(p));
-    const d = new Date(y, m - 1, day);
-    return y === year && m === month && [0, 6].includes(d.getDay());
-  });
-  const weekendActivities = activities.filter((a) =>
-    weekendOccurrences.some((o) => a.id === o.activity_id),
-  );
-
-  if (weekendActivities.length === 0) {
-    return (
-      <>
-        <p style={{ fontWeight: "bold" }}>イベント</p>
-        <p>今月の土日の活動は現状ありません。</p>
-      </>
-    );
-  }
+function EventCard({ title, dates, to }: { title: string; dates: string[]; to: string }) {
+  const link = useAppLink(to);
 
   return (
-    <>
-      <p style={{ fontWeight: "bold" }}>イベント</p>
-      {weekendActivities.map((a) => {
+    <TCard as="article" className="surface-card event-card">
+      <TCardActionArea {...link} className="event-link">
+        <TCardTitle as="h3" className="event-title">{title}</TCardTitle>
+        <div className="event-dates">
+          {eventDateLabels(dates).map((label) => <TText as="p" key={label} tone="muted">{label}</TText>)}
+        </div>
+      </TCardActionArea>
+    </TCard>
+  );
+}
+
+export function WeekendEvent({ month }: { month: string }) {
+  const weekendOccurrences = activityOccurrences.filter((occurrence) => {
+    if (!occurrence.local_date.startsWith(`${month}-`)) return false;
+    const [year, occurrenceMonth, day] = occurrence.local_date.split("-").map(Number);
+    return [0, 6].includes(calendarDate(year, occurrenceMonth, day).getDay());
+  });
+  const weekendActivities = activities.filter((activity) =>
+    weekendOccurrences.some((occurrence) => activity.id === occurrence.activity_id),
+  );
+
+  return (
+    <TCard as="section" className="surface-card weekend-panel" aria-labelledby="weekend-title">
+      <TCardTitle as="h2" id="weekend-title" className="panel-title">イベント</TCardTitle>
+      {weekendActivities.length === 0 && (
+        <TText as="p" size="sm" tone="muted">今月の土日の活動はありません。</TText>
+      )}
+      {weekendActivities.map((activity) => {
         const dates = activityOccurrences
-          .filter((o) => o.activity_id === a.id)
-          .sort((x, y) => x.local_date.localeCompare(y.local_date));
+          .filter((occurrence) => occurrence.activity_id === activity.id)
+          .map((occurrence) => occurrence.local_date);
+        const [date] = weekendOccurrences
+          .filter((occurrence) => occurrence.activity_id === activity.id)
+          .map((occurrence) => occurrence.local_date)
+          .sort();
+
         return (
-          <div
-            key={a.id}
-            style={{
-              backgroundColor: "#FFEBF3",
-              border: "1px solid #A1A1AA",
-              borderRadius: "10px",
-            }}
-          >
-            <Link
-              to={`/activities/${a.id}?date=${dates[0].local_date}`}
-              style={{
-                display: "block",
-                height: "100%",
-                color: "inherit",
-                textDecoration: "none",
-              }}
-            >
-              <div style={{ paddingLeft: "15px" }}>
-                <p style={{ fontWeight: "bold" }}>{a.title}</p>
-                {dates.map((o) => (
-                  <p key={o.id}>{makeDate(o.local_date)}</p>
-                ))}
-              </div>
-            </Link>
-          </div>
+          <EventCard
+            key={activity.id}
+            title={activity.title}
+            dates={dates}
+            to={`/activities/${activity.id}?date=${date}`}
+          />
         );
       })}
-    </>
+    </TCard>
   );
 }
