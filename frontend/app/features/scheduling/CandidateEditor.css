@@ -1,0 +1,199 @@
+.candidate-editor {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.candidate-editor-section {
+  display: grid;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.candidate-editor h3,
+.candidate-editor h4,
+.candidate-editor p {
+  margin: 0;
+}
+
+.candidate-editor h3 {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.candidate-editor .scheduling-muted {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.candidate-calendar {
+  padding: 4px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 11px;
+  background: var(--tkw-color-neutral-50);
+}
+
+.candidate-calendar table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-spacing: 2px;
+  text-align: center;
+}
+
+.candidate-calendar th,
+.candidate-calendar td {
+  padding: 0;
+}
+
+.candidate-calendar th {
+  color: var(--tkw-color-neutral-600);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.candidate-calendar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--tkw-color-neutral-0);
+  color: var(--tkw-color-neutral-900);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.candidate-calendar-day:hover:not(:disabled) {
+  border-color: var(--tkw-color-primary-rose-active);
+}
+
+.candidate-calendar-day[aria-pressed="true"] {
+  border-color: var(--tkw-color-primary-rose-active);
+  background: var(--tkw-color-primary-rose);
+  color: var(--tkw-color-primary-rose-on-subtle);
+  font-weight: 700;
+}
+
+.candidate-calendar-day:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.candidate-calendar-day:focus-visible,
+.candidate-editor-fields input:focus-visible {
+  outline: 2px solid var(--tkw-color-neutral-900);
+  outline-offset: -2px;
+}
+
+.candidate-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.candidate-editor-count {
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--tkw-color-neutral-100);
+  color: var(--tkw-color-neutral-800);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 17px;
+}
+
+.candidate-editor-times {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate-editor-row {
+  min-inline-size: 0;
+  padding: 9px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 10px;
+  background: var(--tkw-color-neutral-50);
+}
+
+.candidate-editor-row h4 {
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.candidate-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block-start: 6px;
+}
+
+.candidate-editor-fields label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.candidate-editor-fields input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--tkw-color-neutral-400);
+  border-radius: 8px;
+  background: var(--tkw-color-neutral-0);
+  color: var(--tkw-color-neutral-900);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.candidate-editor-fields input[aria-invalid="true"] {
+  border-color: var(--tkw-color-primary-coral-active);
+}
+
+.candidate-editor-row .candidate-editor-error {
+  margin-block-start: 6px;
+  color: var(--tkw-color-primary-coral-on-subtle);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.candidate-editor-footer {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--tkw-color-neutral-200);
+}
+
+.candidate-editor .candidate-editor-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.candidate-editor-note img {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.candidate-editor .candidate-editor-review.tkw-button[data-size="md"] {
+  --tkw-button-fg: var(--tkw-color-primary-rose-on-subtle);
+  inline-size: 100%;
+  border: 0;
+  border-radius: 9px;
+  box-shadow: none;
+  font: 700 14px/20px var(--app-font);
+}
