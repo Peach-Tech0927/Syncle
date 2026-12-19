@@ -1,0 +1,269 @@
+@import "tokiwagi-ui/button.css";
+@import "tokiwagi-ui/checkbox.css";
+
+.register-page {
+  display: grid;
+  gap: 14px;
+  max-width: 1024px;
+}
+
+.register-heading,
+.register-candidate-heading,
+.register-month,
+.register-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.register-heading h1 {
+  margin: 0;
+  font-size: clamp(26px, 4vw, 34px);
+  line-height: 1.38;
+}
+
+.register-badge,
+.register-candidate-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--tkw-color-neutral-100);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.register-tabs {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 11px;
+  background: var(--tkw-color-neutral-100);
+}
+
+.register-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 700 14px/1.45 var(--app-font);
+  cursor: pointer;
+}
+
+.register-tabs [aria-selected="true"] {
+  border-color: var(--tkw-color-primary-rose);
+  background: var(--tkw-color-primary-rose-subtle);
+  color: var(--tkw-color-primary-rose-on-subtle);
+}
+
+.register-panel {
+  min-width: 0;
+}
+
+.register-panel:not([hidden]) {
+  display: grid;
+  gap: 14px;
+}
+
+.register-candidate-layout {
+  display: grid;
+  align-items: start;
+  gap: 14px;
+}
+
+@media (min-width: 800px) {
+  .register-candidate-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.register-month .tkw-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.register-card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: clamp(13px, 2vw, 20px);
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 14px;
+  background: var(--tkw-color-neutral-0);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.register-card.tkw-card {
+  box-shadow: none;
+}
+
+.register-card-title {
+  font: 700 17px/1.35 var(--app-font);
+}
+
+.register-card-title,
+.register-card p,
+.register-card dl,
+.register-card ul {
+  margin: 0;
+}
+
+.register-form,
+.register-field,
+.register-fieldset,
+.register-summary {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.register-form {
+  gap: 14px;
+}
+
+.register-field {
+  gap: 4px;
+}
+
+.register-field label,
+.register-field > span,
+.register-fieldset legend {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.register-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.register-fieldset legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.register-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: 10px;
+}
+
+.register-page input:not([type="checkbox"]),
+.register-page textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 8px;
+  background: var(--tkw-color-neutral-0);
+  color: inherit;
+  font: 400 16px/1.35 var(--app-font);
+}
+
+.register-page textarea {
+  resize: vertical;
+}
+
+.register-page :focus-visible {
+  outline: 2px solid var(--tkw-color-primary-rose-on-subtle);
+  outline-offset: 2px;
+}
+
+.register-summary {
+  padding: 10px;
+  border: 1px solid var(--tkw-color-neutral-200);
+  border-radius: 9px;
+  background: var(--tkw-color-neutral-50);
+  overflow-wrap: anywhere;
+}
+
+.register-summary:is(ul),
+.register-summary ul {
+  list-style: none;
+}
+
+.register-summary dd {
+  margin-inline-start: 0;
+  white-space: pre-wrap;
+}
+
+.register-summary dt {
+  font-weight: 700;
+}
+
+.register-actions {
+  justify-content: flex-end;
+}
+
+.register-actions :is(button, a) {
+  min-height: 44px;
+  font: 700 14px/1.4 var(--app-font);
+  box-shadow: none;
+}
+
+.register-primary.tkw-button {
+  border-radius: 9px;
+}
+
+.register-message,
+.register-candidate-time {
+  color: var(--tkw-color-neutral-600);
+}
+
+.register-card [role="alert"] {
+  color: var(--tkw-color-neutral-900);
+}
+
+.register-candidate-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.register-candidate-table :is(th, td) {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--tkw-color-neutral-200);
+  vertical-align: middle;
+}
+
+.register-candidate-table thead th {
+  background: var(--tkw-color-neutral-50);
+}
+
+.register-candidate-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.register-candidate-status[data-status="registered"] {
+  background: var(--tkw-color-primary-rose-subtle);
+  color: var(--tkw-color-primary-rose-on-subtle);
+}
+
+.register-candidate-time {
+  display: block;
+  white-space: nowrap;
+}
+
+.register-candidate-status {
+  white-space: nowrap;
+}
+
+.register-candidate-state {
+  color: var(--tkw-color-neutral-600);
+}

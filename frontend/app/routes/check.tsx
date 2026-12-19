@@ -1,17 +1,39 @@
-import { useSearchParams } from "react-router";
+import { useNavigation, useRevalidator, useSearchParams } from "react-router";
 import { TButton, TCard, TCardTitle, TIcon } from "tokiwagi-ui/react";
 import { WeekdayCalendar } from "../components/WeekdayCalendar";
 import { WeekendEvent } from "../components/WeekendEvent";
-import { calendarDate, localDateKey } from "../utils/date";
+import { activityMonth, getActivityDetail, getActivityList, isWeekend } from "../utils/activities";
+import { calendarDate, japanDateKey, localDateKey } from "../utils/date";
+import type { Route } from "./+types/check";
 
-export default function Check() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const today = localDateKey(new Date());
-  const monthParam = searchParams.get("month") ?? "";
-  const match = /^(\d{4})-(0?[1-9]|1[0-2])$/.exec(monthParam);
-  const [year, month] = (match ? match.slice(1) : today.split("-")).map(Number);
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  const month = activityMonth(new URL(request.url).searchParams.get("month"));
+  try {
+    const { items, notes } = await getActivityList(month, request.signal);
+    const weekend = items.flatMap((activity) => {
+      const date = activity.occurrences.find((entry) => isWeekend(entry.date))?.date;
+      return date ? [{ activity, date }] : [];
+    });
+    const weekendItems = await Promise.all(weekend.map(async (item) => {
+      if (item.activity.kind !== "event") return item;
+      // 一覧 API の開催日は表示月内に限られるため、イベントの全開催日は詳細から取得する。
+      const detail = await getActivityDetail(item.activity.id, request.signal).catch(() => null);
+      return { ...item, activity: detail ?? item.activity };
+    }));
+    return { month, items, notes, weekendItems };
+  } catch {
+    return { month, items: null, notes: [], weekendItems: [] };
+  }
+}
+
+export default function Check({ loaderData }: Route.ComponentProps) {
+  const { month: selectedMonth, items, notes, weekendItems } = loaderData;
+  const [, setSearchParams] = useSearchParams();
+  const navigation = useNavigation();
+  const revalidator = useRevalidator();
+  const today = japanDateKey(new Date());
+  const [year, month] = selectedMonth.split("-").map(Number);
   const currentMonth = today.slice(0, 7);
-  const selectedMonth = localDateKey(calendarDate(year, month, 1)).slice(0, 7);
 
   function moveToMonth(nextMonth: string) {
     if (nextMonth === selectedMonth) return;
@@ -32,7 +54,7 @@ export default function Check() {
             tone="neutral-0"
             className="compact-action month-arrow"
             aria-label="前の月"
-            disabled={year === 0 && month === 1}
+            disabled={year === 1 && month === 1}
             onClick={() => moveToMonth(localDateKey(calendarDate(year, month - 1, 1)).slice(0, 7))}
           >
             <TIcon name="chevron-left" size={20} />
@@ -58,16 +80,26 @@ export default function Check() {
           </TButton>
         </div>
       </div>
-      <div className="activity-layout">
-        <WeekdayCalendar year={year} month={month} today={today} />
-        <aside className="activity-sidebar" aria-label="週末の予定と表示の見方">
-          <WeekendEvent month={selectedMonth} />
-          <TCard as="section" className="surface-card legend-card" aria-labelledby="calendar-legend">
-            <TCardTitle as="h2" id="calendar-legend" className="panel-title">表示の見方</TCardTitle>
-            <p className="status-label">過ぎた日</p>
-          </TCard>
-        </aside>
-      </div>
+      {(navigation.state === "loading" || revalidator.state === "loading") && (
+        <p role="status">活動一覧を読み込んでいます。</p>
+      )}
+      {items === null ? (
+        <TCard className="surface-card legend-card">
+          <p role="alert">活動一覧を読み込めませんでした。</p>
+          <TButton type="button" tone="neutral-0" onClick={() => void revalidator.revalidate()}>再試行</TButton>
+        </TCard>
+      ) : (
+        <div className="activity-layout">
+          <WeekdayCalendar year={year} month={month} today={today} items={items} notes={notes} />
+          <aside className="activity-sidebar" aria-label="週末の予定と表示の見方">
+            <WeekendEvent items={weekendItems} />
+            <TCard as="section" className="surface-card legend-card" aria-labelledby="calendar-legend">
+              <TCardTitle as="h2" id="calendar-legend" className="panel-title">表示の見方</TCardTitle>
+              <p className="status-label">過ぎた日</p>
+            </TCard>
+          </aside>
+        </div>
+      )}
     </main>
   );
 }
