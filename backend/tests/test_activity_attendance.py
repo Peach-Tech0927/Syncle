@@ -10,10 +10,11 @@ from unittest import mock
 import scheduled
 from discord_client import DiscordClient, Done, Posted, Rejected, Retryable
 from services.activity_attendance import (
-    ABSENT, ATTENDING, MAX_REACTION_ATTEMPTS, add_pending_reactions, count_reactions, tallied_content,
-    tally_attendance,
+    ABSENT, ATTENDING, GUIDE, add_pending_reactions, count_reactions, tallied_content, tally_attendance,
 )
-from services.activity_day_notifications import enqueue_day_of_activity_notifications, notification_id
+from services.activity_day_notifications import (
+    enqueue_day_of_activity_notifications, notification_id, register_posted_polls,
+)
 from services.discord_notifications import dispatch_due_notifications, notification_ref
 from test_activity_day_notifications import TEN_JST, Database
 
@@ -119,22 +120,33 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(discord.reaction_calls[2:], [("1000", ATTENDING), ("1000", ABSENT)])
         self.assertIsNone(self.poll()["last_error"])
 
-    async def test_rejected_or_exhausted_reactions_stop_retrying(self):
-        discord = FakeDiscord(reaction_results=[Rejected("HTTP 403: Missing Permissions")])
+    async def test_rejected_reaction_is_retried_after_permission_is_fixed(self):
+        # 「リアクションの追加」権限がなく 403 になっても、権限を直した後の実行で同じ投稿に付ける。
+        discord = FakeDiscord(reaction_results=[Rejected("HTTP 403: Missing Permissions")] * 5)
         await self.post(discord)
-        await add_pending_reactions(self.db, discord, TEN_JST)
-        self.assertIsNone(self.poll()["reaction_next_attempt_at"])
-        self.assertEqual(await add_pending_reactions(self.db, discord, TEN_JST + timedelta(hours=1)), 0)
-        self.assertEqual(len(discord.reaction_calls), 1)
+        now = TEN_JST
+        for expected_delay in (1, 2, 4, 8, 15):
+            self.assertEqual(await add_pending_reactions(self.db, discord, now), 0)
+            poll = self.poll()
+            self.assertEqual(poll["last_error"], "HTTP 403: Missing Permissions")
+            now += timedelta(minutes=expected_delay)
+            self.assertEqual(poll["reaction_next_attempt_at"], now.strftime("%Y-%m-%dT%H:%M:%SZ"))
 
+        # 権限が直り、付与に成功する。
+        self.assertEqual(await add_pending_reactions(self.db, discord, now), 1)
+        self.assertEqual(discord.reaction_calls[-2:], [("1000", ATTENDING), ("1000", ABSENT)])
+        self.assertEqual(len(discord.posts), 1)
+        poll = self.poll()
+        self.assertIsNotNone(poll["reactions_added_at"])
+        self.assertIsNone(poll["last_error"])
+
+    async def test_reaction_retry_interval_is_capped(self):
+        discord = FakeDiscord(reaction_results=[Retryable("HTTP 503: down")])
+        await self.post(discord)
         with self.db.connection:
-            self.db.connection.execute(
-                "UPDATE activity_attendance_polls SET reaction_attempt_count = ?, reaction_next_attempt_at = ?",
-                (MAX_REACTION_ATTEMPTS - 1, "2027-02-20T01:00:00Z"),
-            )
-        discord.reaction_results = [Retryable("HTTP 503: down")]
+            self.db.connection.execute("UPDATE activity_attendance_polls SET reaction_attempt_count = 10")
         await add_pending_reactions(self.db, discord, TEN_JST)
-        self.assertIsNone(self.poll()["reaction_next_attempt_at"])
+        self.assertEqual(self.poll()["reaction_next_attempt_at"], "2027-02-20T01:15:00Z")
 
     async def test_no_reactions_after_event_day(self):
         discord = FakeDiscord(reaction_results=[Retryable("HTTP 503: down")])
@@ -196,6 +208,43 @@ class AttendanceTest(unittest.IsolatedAsyncioTestCase):
         poll = self.poll()
         self.assertIsNone(poll["attending_count"])
         self.assertEqual(poll["last_error"], "HTTP 503: down")
+
+    async def legacy_post(self, discord):
+        """出欠の機能を入れる前の版で、10時に当日案内を投稿した状態にする（出欠の登録はない）。"""
+        await self.post(discord)
+        with self.db.connection:
+            self.db.connection.execute("DELETE FROM activity_attendance_polls")
+            payload = json.loads(self.db.connection.execute(
+                "SELECT payload_json FROM discord_notifications WHERE id = ?", (KEY,)).fetchone()[0])
+            payload["content"] = payload["content"].replace(f"\n{GUIDE}", "")
+            self.db.connection.execute(
+                "UPDATE discord_notifications SET payload_json = ? WHERE id = ?", (json.dumps(payload), KEY))
+
+    async def test_notice_posted_before_rollout_is_registered_and_tallied(self):
+        discord = FakeDiscord()
+        await self.legacy_post(discord)
+        later = TEN_JST + timedelta(hours=1, minutes=5)  # 11:05 JST に導入
+
+        await register_posted_polls(self.db, later)
+        self.assertEqual(await add_pending_reactions(self.db, discord, later), 1)
+        self.assertEqual(discord.reaction_calls, [("1000", ATTENDING), ("1000", ABSENT)])
+        discord.react("1000", "alice", ATTENDING)
+        self.assertEqual(await tally_attendance(self.db, discord, later), 1)
+        lines = discord.messages["1000"]["content"].splitlines()
+        self.assertEqual(lines[-3:-1], [GUIDE, "出欠: 参加 1件 / 不参加 0件"])
+        self.assertEqual(len(discord.posts), 1)
+
+        # 登録済みの案内は変えない。
+        await register_posted_polls(self.db, later + timedelta(minutes=1))
+        self.assertIsNotNone(self.poll()["reactions_added_at"])
+
+    async def test_register_posted_polls_only_for_today(self):
+        discord = FakeDiscord()
+        await self.legacy_post(discord)
+        next_day = datetime(2027, 2, 20, 15, 0, tzinfo=UTC)
+        await register_posted_polls(self.db, next_day)
+        count = self.db.connection.execute("SELECT COUNT(*) FROM activity_attendance_polls").fetchone()[0]
+        self.assertEqual(count, 0)
 
     async def test_scheduled_run_reacts_after_posting_and_tallies_every_five_minutes(self):
         discord = FakeDiscord()

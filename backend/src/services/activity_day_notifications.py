@@ -13,7 +13,7 @@ from typing import Any
 import store
 from schemas import JST
 from services.activity_attendance import GUIDE, check_length, register_poll
-from services.discord_notifications import enqueue_notification, notification_ref
+from services.discord_notifications import enqueue_notification, notification_ref, utc_text
 
 NOTIFY_TIME = time(10, 0)
 # 10時の実行が動かなかった場合に、後の実行で予約できる時間。
@@ -22,6 +22,23 @@ CATCH_UP = timedelta(hours=1)
 
 def notification_id(activity_id: str, local_date: str) -> str:
     return f"activity:{activity_id}:day_of:{local_date}"
+
+
+async def register_posted_polls(db: Any, now: datetime) -> None:
+    """その日の予約済み・投稿済みの当日案内を出欠の対象に登録する。登録済みの案内は変えない。
+
+    出欠の機能を入れる前（日本時間11時以降の導入など）に予約した案内も、
+    保存済みのメッセージ ID の投稿に対してリアクションの付与と集計を行えるようにする。
+    """
+    today = now.astimezone(JST).date().isoformat()
+    # notification_id の形式（activity:{活動ID}:day_of:{開催日}）で、その日の案内を選ぶ。
+    suffix = f":day_of:{today}"
+    await db.prepare("""
+        INSERT INTO activity_attendance_polls (notification_id, event_date, reaction_next_attempt_at)
+        SELECT id, ?, ? FROM discord_notifications
+        WHERE substr(id, 1, 9) = 'activity:' AND substr(id, -length(?)) = ?
+        ON CONFLICT (notification_id) DO NOTHING
+    """).bind(today, utc_text(now), suffix, suffix).run()
 
 
 def notify_at(local_date: date) -> datetime:

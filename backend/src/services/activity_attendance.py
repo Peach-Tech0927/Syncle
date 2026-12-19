@@ -3,7 +3,8 @@
 - 当日案内を予約するときに activity_attendance_polls に1行登録する。
 - 毎分の Cron で、投稿済みでリアクションが未付与の案内に「参加」「不参加」のリアクションを付ける。
   リアクションの付与は何度行っても結果が同じため、付与だけ失敗した場合は投稿し直さず、
-  保存したメッセージ ID の投稿に対して再試行する。
+  保存したメッセージ ID の投稿に対して再試行する。権限不足（403）など 4xx の失敗も、
+  権限を直した後に付けられるよう、開催日の間は間隔を空けて再試行し続ける。
 - 開催日（日本時間）の間は5分ごとに投稿を取得し、絵文字ごとの件数から Bot 自身の分を除いた件数を
   本文に書き込む。件数は絵文字ごとに数えるため、同じ人が両方を押すとそれぞれ1件になる。
   リアクションの取り消しも次の集計で反映する。件数が前回と同じなら編集しない。
@@ -22,7 +23,8 @@ ABSENT = "❌"
 REACTIONS = (ATTENDING, ABSENT)
 GUIDE = f"{ATTENDING} 参加 / {ABSENT} 不参加 のリアクションで出欠を教えてください"
 TALLY_INTERVAL_MINUTES = 5
-MAX_REACTION_ATTEMPTS = 6
+# 付与の再試行間隔の上限。1・2・4・8分の後は15分ごとに、開催日が終わるまで再試行する。
+MAX_REACTION_RETRY_DELAY = timedelta(minutes=15)
 BATCH_LIMIT = 20
 # 本文の長さを確認するときに想定する件数の上限（桁数の見積もり用）。
 MAX_COUNT_FOR_LENGTH = 99999
@@ -94,7 +96,7 @@ async def _react(api: DiscordAttendanceApi, channel_id: str, message_id: str) ->
 async def add_pending_reactions(db, api: DiscordAttendanceApi, now: datetime, limit: int = BATCH_LIMIT) -> int:
     """投稿済みでリアクションが付いていない当日案内にリアクションを付ける。付け終えた件数を返す。
 
-    開催日を過ぎた案内には付けない。Cron が重複して動いても、同じリアクションは1つにまとまる。
+    失敗した案内は回数や応答の種類によらず再試行する。開催日を過ぎた案内には付けない。Cron が重複して動いても、同じリアクションは1つにまとまる。
     """
     rows = await _rows(db, """
         SELECT p.notification_id, p.reaction_attempt_count, n.channel_id, n.discord_message_id
@@ -122,12 +124,10 @@ async def add_pending_reactions(db, api: DiscordAttendanceApi, now: datetime, li
             """, utc_text(now), attempts, row["notification_id"])
             continue
         print(f"discord: {row['notification_id']} にリアクションを付けられませんでした: {result.reason}")
-        next_attempt = None
-        if isinstance(result, Retryable) and attempts < MAX_REACTION_ATTEMPTS:
-            delay = retry_delay(attempts)
-            if result.retry_after is not None:
-                delay = max(timedelta(seconds=result.retry_after), timedelta(seconds=1))
-            next_attempt = utc_text(now + delay)
+        delay = min(retry_delay(attempts), MAX_REACTION_RETRY_DELAY)
+        if isinstance(result, Retryable) and result.retry_after is not None:
+            delay = max(timedelta(seconds=result.retry_after), timedelta(seconds=1))
+        next_attempt = utc_text(now + delay)
         await _run(db, """
             UPDATE activity_attendance_polls
             SET reaction_attempt_count = ?, reaction_next_attempt_at = ?, last_error = ?
@@ -150,6 +150,9 @@ async def _tally_one(db, api: DiscordAttendanceApi, row: Any, now: datetime) -> 
     attending, absent = count_reactions(fetched.data)
     if (row["attending_count"], row["absent_count"]) != (attending, absent):
         content = json.loads(row["payload_json"]).get("content") or ""
+        if GUIDE not in content:
+            # 出欠の機能を入れる前に予約・投稿した案内には、件数と一緒に案内の行も加える。
+            content = f"{content}\n{GUIDE}"
         ref = notification_ref(row["notification_id"])
         edited = await api.edit_message(channel_id, message_id, tallied_content(content, ref, attending, absent))
         if not isinstance(edited, Done):

@@ -1,6 +1,6 @@
 -- 対面活動の当日案内に付ける出欠リアクションの状態。当日案内の通知1件につき1行。
 -- reactions_added_at は Bot が「参加」「不参加」のリアクションを付け終えた時刻。
--- reaction_next_attempt_at は付与を再試行する時刻で、付け終えたか諦めた場合は NULL。
+-- reaction_next_attempt_at は付与を（再）試行する時刻で、付け終えた場合は NULL。
 -- attending_count / absent_count は最後に投稿へ表示した件数（Bot 自身の分を除く）。
 CREATE TABLE activity_attendance_polls (
     notification_id TEXT NOT NULL PRIMARY KEY REFERENCES discord_notifications (id),

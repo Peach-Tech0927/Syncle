@@ -5,7 +5,7 @@ from typing import Any
 
 from discord_client import DiscordClient
 from services.activity_attendance import add_pending_reactions, is_tally_time, tally_attendance
-from services.activity_day_notifications import enqueue_day_of_activity_notifications
+from services.activity_day_notifications import enqueue_day_of_activity_notifications, register_posted_polls
 from services.discord_notifications import dispatch_due_notifications
 from services.scheduling_aggregation import aggregate_due_cycles
 
@@ -36,7 +36,9 @@ async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
         print(f"discord: {counts}")
     try:
         # 同じ実行で投稿した当日案内にも、続けてリアクションを付ける。
-        await add_pending_reactions(env.DB, client, datetime.now(UTC))
+        current = datetime.now(UTC)
+        await register_posted_polls(env.DB, current)
+        await add_pending_reactions(env.DB, client, current)
     except Exception as exc:  # noqa: BLE001 - 付与できなくても集計は続ける
         print(f"discord: 出欠のリアクションを付けられませんでした: {exc}")
     if is_tally_time(scheduled_at):
