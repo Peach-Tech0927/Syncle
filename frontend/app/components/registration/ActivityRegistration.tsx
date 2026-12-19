@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { TButton, TCard, TCardTitle, TLinkButton } from "tokiwagi-ui/react";
 import { useAppLink } from "../../utils/navigation";
+import { RegistrationActions } from "./RegistrationActions";
 import {
   candidateKey,
   candidateLabel,
@@ -22,6 +23,7 @@ type Draft = {
   room: string;
   description: string;
   participantNote: string;
+  registerGoogleCalendar: boolean;
 };
 
 type Result =
@@ -39,7 +41,7 @@ type Step =
   | { kind: "edit" }
   | { kind: "confirm" | "results"; attempts: Attempt[] };
 
-const emptyDraft = { venue: "", room: "", description: "", participantNote: "" };
+const emptyDraft = { venue: "", room: "", description: "", participantNote: "", registerGoogleCalendar: true };
 
 function readDraft(form: HTMLFormElement): Draft {
   const values = new FormData(form);
@@ -48,6 +50,7 @@ function readDraft(form: HTMLFormElement): Draft {
     room: String(values.get("room") ?? "").trim(),
     description: String(values.get("description") ?? "").trim(),
     participantNote: String(values.get("participantNote") ?? "").trim(),
+    registerGoogleCalendar: values.has("register_google_calendar"),
   };
 }
 
@@ -86,13 +89,13 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
   const inFlight = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
-    const listMonth =
-      step.kind === "results"
-        ? registrationDate(step.attempts[0].candidate.starts_at).slice(0, 7)
-        : null;
-    const listLink = useAppLink(
-      listMonth ? `/check?month=${listMonth}` : "/check",
-    );
+  const listMonth =
+    step.kind === "results"
+      ? registrationDate(step.attempts[0].candidate.starts_at).slice(0, 7)
+      : null;
+  const listLink = useAppLink(
+    listMonth ? `/check?month=${listMonth}` : "/check",
+  );
 
   useEffect(() => {
     if (step.kind !== "edit" && heading.current?.getClientRects().length) {
@@ -115,6 +118,7 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
         location: { venue: current.venue, room: current.room },
         description: current.description || null,
         participant_note: current.participantNote || null,
+        register_google_calendar: current.registerGoogleCalendar,
       },
       key: crypto.randomUUID(),
       result: null,
@@ -191,11 +195,7 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
             <span>当日の案内 <span className="register-badge">任意</span></span>
             <textarea name="participantNote" rows={2} placeholder="例：ノートPCと充電器を持参" defaultValue={draft.participantNote} />
           </label>
-          <div className="register-actions">
-            <TButton type="submit" tone="rose" weight="bold" className="register-primary">
-              登録内容を確認
-            </TButton>
-          </div>
+          <RegistrationActions defaultChecked={draft.registerGoogleCalendar} />
         </form>
       </TCard>
     );
@@ -217,6 +217,7 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
           <p>{draft.venue}号館{draft.room}号室</p>
           {draft.description && <p>活動内容　{draft.description}</p>}
           {draft.participantNote && <p>当日の案内　{draft.participantNote}</p>}
+          <p>共有 Google カレンダー　{draft.registerGoogleCalendar ? "登録する" : "登録しない"}</p>
         </div>
         <p className="register-message">登録した日程を活動一覧に掲載します。</p>
         <div className="register-actions">
@@ -233,7 +234,6 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
 
   const failures = step.attempts.filter(({ result }) => result?.kind === "failed").length;
   const published = step.attempts.length - failures;
-         
 
   return (
     <TCard as="section" className="register-card" aria-labelledby={headingId} aria-busy={submitting}>
@@ -250,18 +250,16 @@ export function ActivityRegistration({ candidates, onRegistered, onSelectionLock
         ))}
       </ul>
       <div className="register-actions">
-     
-     {published > 0 && (
-            <TLinkButton
-              {...listLink}
-              tone={failures > 0 ? "neutral-0" : "rose"}
-              weight="bold"
-              className="register-primary"
-            >
-              活動一覧を開く
-            </TLinkButton>
-          )}
-     
+        {published > 0 && (
+          <TLinkButton
+            {...listLink}
+            tone={failures > 0 ? "neutral-0" : "rose"}
+            weight="bold"
+            className="register-primary"
+          >
+            活動一覧を開く
+          </TLinkButton>
+        )}
         <TButton tone="neutral-0" weight="bold" disabled={submitting} onClick={() => edit(failures === 0)}>
           {failures > 0 ? "入力に戻る" : "続けて登録する"}
         </TButton>

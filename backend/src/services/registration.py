@@ -90,7 +90,7 @@ async def _build_detail(db, data: RegisterScheduledActivity | RegisterEvent) -> 
     else:
         days = _event_days(data)
     calendar = None
-    if any(day.starts_at is not None for day in days):
+    if data.register_google_calendar:
         calendar = GoogleCalendar(status="pending", event_url=None)
     prefix = "act" if data.kind == "activity" else "evt"
     return ActivityDetail.model_validate({
@@ -139,10 +139,11 @@ def _publication(db, request: RegisterActivity, detail: ActivityDetail):
             VALUES (?, ?, ?, ?, ?)
         """)
         yield _bind(occurrence, occurrence_id, item.id, day.date.isoformat(), _utc(day.starts_at), _utc(day.ends_at))
-        if day.starts_at is not None:
+        if item.google_calendar is not None:
             yield db.prepare("""
-                INSERT INTO calendar_event_syncs (occurrence_id, status, google_event_id, attempt_count)
-                VALUES (?, 'pending', ?, 0)
+                INSERT INTO calendar_event_syncs
+                    (occurrence_id, status, google_event_id, attempt_count, next_attempt_at)
+                VALUES (?, 'pending', ?, 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
             """).bind(occurrence_id, occurrence_id)
     yield db.prepare("""
         INSERT INTO activity_notification_jobs (activity_id, status, attempt_count)
@@ -163,9 +164,12 @@ async def register_activity(
     ):
         raise _invalid()
 
-    digest = sha256(request.model_dump_json().encode()).hexdigest() if key else ""
-    if key and (saved := await _replay(db, organizer_id, key, digest)):
-        return saved
+    if key:
+        # 既定値では項目追加前と同じハッシュを使い、古いクライアントの再送も照合する。
+        exclude = {"register_google_calendar"} if data.register_google_calendar else None
+        digest = sha256(request.model_dump_json(exclude=exclude).encode()).hexdigest()
+        if saved := await _replay(db, organizer_id, key, digest):
+            return saved
 
     try:
         detail = await _build_detail(db, data)

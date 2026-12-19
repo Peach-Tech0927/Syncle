@@ -220,6 +220,25 @@
   border-radius: 9px;
 }
 
+.register-review-actions {
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+
+.register-review-actions .register-primary {
+  flex: none;
+}
+
+.register-review-actions .tkw-checkbox-field {
+  min-width: 0;
+  font: 600 14px/1.45 var(--app-font);
+  word-break: auto-phrase;
+}
+
+.register-review-actions .tkw-checkbox-field__label {
+  min-height: 44px;
+}
+
 .register-message,
 .register-candidate-time {
   color: var(--tkw-color-neutral-600);

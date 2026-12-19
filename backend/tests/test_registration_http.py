@@ -61,9 +61,16 @@ class RegistrationHttpTests(RegistrationCase):
         status, item = await self.post(EVENT_REGISTRATION, key="event")
         self.assertEqual(status, 201)
         self.assertEqual(item["occurrences"], EVENT_REGISTRATION["occurrences"])
+        self.assertEqual(item["google_calendar"], {"status": "pending", "event_url": None})
         self.assertEqual(await self.post(key="event"), (409, {"error": {
             "code": "idempotency_key_reused", "message": "同じキーで異なる内容は登録できません。",
         }}))
+
+    async def test_disabled_calendar(self):
+        status, item = await self.post({**ACTIVITY_REGISTRATION, "register_google_calendar": False})
+        self.assertEqual(status, 201)
+        self.assertIsNone(item["google_calendar"])
+        self.assertFalse(self.rows("calendar_event_syncs"))
 
     async def test_missing_candidate(self):
         self.assertEqual(await self.post({**ACTIVITY_REGISTRATION, "cycle_id": "missing"}),

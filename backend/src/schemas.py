@@ -93,6 +93,10 @@ class RegistrationContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=1)
+    register_google_calendar: bool = Field(
+        default=True, strict=True,
+        description="共有 Google カレンダーに開催日ごとに登録する。時刻のない日は終日予定にする。",
+    )
     description: str | None = None
     participant_note: str | None = None
 

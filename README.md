@@ -137,6 +137,44 @@ GitHub の **Actions → CI** で最新の `main` の実行を開き、失敗し
 - D1 の移行途中で失敗しても、成功済みの SQL は残ります。再実行では適用済みのファイルを飛ばします。コードや SQL を修正する場合は `main` に反映し、新しい実行を確認します。適用済みの SQL は変更せず、新しいファイルを追加します。
 - `Check /check` または `Check /health/db` で失敗した時点では、すでに公開済みです。該当 URL と Worker のログを確認してください。自動ロールバックはありません。D1 の変更は公開前に適用されるため、直前の API でも動く形で追加します。
 
+## 共有 Google カレンダーへの自動登録
+
+対面活動とイベントの登録画面では「Googleカレンダーに登録する」が最初からオンになっています。チェックを外すとアプリへの掲載と通知だけを行います。API からは `POST /api/organizer/activities` に `register_google_calendar: false` を指定します。省略時は `true` です。
+
+アプリへの掲載時に D1 に登録を予約し、毎分の Cron が開催日ごとに予定を作成します。開始・終了時刻は日本時間です。時刻がない日は終日予定とし、Google の終了日には翌日を指定します。予定にはタイトル、会場と該当日の活動詳細リンクを載せます。日程調整中の候補日と個人のカレンダーは対象外です。掲載後の変更や取り消しは Google 側にも手動で反映してください。
+
+### Google と Cloudflare の設定
+
+1. Google Cloud で Google Calendar API を有効にし、このアプリ専用の[サービスアカウント](https://developers.google.com/identity/protocols/oauth2/service-account)を作ります。運営メンバーが所有する共有カレンダーの設定で、このアカウントのメールアドレスに「予定の変更」権限を付けます。メンバーには別途[閲覧権限](https://developers.google.com/workspace/calendar/api/concepts/sharing)を付けます。個人ごとの Google 認証やドメイン全体の委任は不要です。
+2. カレンダーの設定の「カレンダーの統合」からカレンダー ID を控え、サービスアカウントの JSON 鍵を安全な場所に保存します。鍵をリポジトリやフロントエンドに置かないでください。
+3. `backend/` から以下のコマンドを実行し、それぞれの値を入力します。`GOOGLE_SERVICE_ACCOUNT_JSON` には鍵の JSON 全体を渡します。ファイルから渡す場合は標準入力を使えます。活動詳細リンクの起点には既存の `APP_ORIGIN` を使います。
+
+```sh
+uv run --locked pywrangler secret put GOOGLE_CALENDAR_ID --env production
+uv run --locked pywrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON --env production < /path/to/service-account.json
+uv run --locked pywrangler secret put GOOGLE_CALENDAR_ALERT_CHANNEL_ID --env production
+```
+
+`GOOGLE_CALENDAR_ALERT_CHANNEL_ID` は登録失敗を知らせる運営専用の Discord チャンネル ID です。通知には後述の `DISCORD_BOT_TOKEN` とチャンネルへの投稿権限が必要です。通常の案内先には自動で転送しません。Discord の設定にかかわらずカレンダー登録は動作し、失敗が確定すると Workers のログにも開催日 ID と理由を記録します。
+
+### 登録結果の確認と再試行
+
+- ローカルでは `backend/.dev.vars` にテスト専用のカレンダー ID、鍵の JSON（1行の文字列）、`APP_ORIGIN` を設定します。テスト用のカレンダーでも実際に予定が作られます。各設定を省いた状態で実行する自動テストでは Google への通信は行いません。
+- `uv run --locked pywrangler dev --local --test-scheduled` で起動し、テスト用 D1 に登録待ちのデータがある状態で `/cdn-cgi/handler/scheduled` を開くと定期処理を試せます。カレンダー ID、鍵、`APP_ORIGIN` のどれかが未設定の間は登録待ちのままです。設定を揃えると送信を開始します。連携機能の導入前の予約（`next_attempt_at` が NULL の `pending`）は自動送信しません。
+- `GET /api/activities/{activity_id}` の `google_calendar` は対象外なら `null`、登録待ちなら `status: pending` です。すべての開催日で成功すると `registered` になり、活動詳細の「共有 Google カレンダー」から最初の開催日の予定を開けます。1件でも失敗が確定した場合は `failed` です。
+- 通信障害や利用制限の場合は1、2、4、8、16分後を目安に再試行します。再送前には同じ[予定 ID で照合](https://developers.google.com/workspace/calendar/api/guides/create-events)します。権限不足や再試行の上限に達した場合は、D1 で以下の SQL を使って失敗した日を確認し、設定を修正してください。
+
+```sql
+SELECT o.activity_id, o.local_date, s.occurrence_id, s.attempt_count, s.last_error
+FROM calendar_event_syncs s JOIN activity_occurrences o ON o.id = s.occurrence_id
+WHERE s.status = 'failed';
+
+-- 修正後に対象の開催日 ID を指定して再度照合する。登録済みの予定には触れない。
+UPDATE calendar_event_syncs
+SET status = 'pending', next_attempt_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE occurrence_id = '対象の開催日 ID' AND status = 'failed';
+```
+
 ## 学年暦の取り込み
 
 成蹊大学の学年暦 PDF（https://www.seikei.ac.jp/university/pdf/koyomi.pdf）から「祝日授業日」を抜き出し、D1 の `school_events` に学校関係の予定として登録します。月間一覧では「学校関係」の注記として表示されます。年度の学年暦が公開されたら、`backend/` で次の順に実行します。

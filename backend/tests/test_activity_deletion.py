@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from test_registration import BACKEND, RegistrationCase
+from test_registration import RegistrationCase
 from planned_api import ACTIVITY_REGISTRATION, CYCLE_ID, EVENT_REGISTRATION
 
 import auth
@@ -23,8 +23,6 @@ TEN_JST = datetime(2027, 1, 23, 1, 0, tzinfo=UTC)
 class ActivityDeletionTests(RegistrationCase):
     def setUp(self):
         super().setUp()
-        for migration in sorted((BACKEND / "migrations").glob("*.sql"))[1:]:
-            self.db.connection.executescript(migration.read_text(encoding="utf-8"))
         # 翌日（2027-01-24）の候補日も掲載できるようにする。
         self.db.connection.execute("""INSERT INTO scheduling_candidates VALUES
             (?, 'cand_24', '2027-01-24', '2027-01-24T05:00:00Z', '2027-01-24T07:00:00Z', NULL)""", (CYCLE_ID,))

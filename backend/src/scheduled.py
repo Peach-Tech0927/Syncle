@@ -6,6 +6,7 @@ from typing import Any
 from discord_client import DiscordClient
 from services.activity_attendance import add_pending_reactions, is_tally_time, tally_attendance
 from services.activity_day_notifications import enqueue_day_of_activity_notifications, register_posted_polls
+from services.calendar_sync import dispatch_calendar_events
 from services.discord_notifications import dispatch_due_notifications
 from services.scheduling import open_next_month
 from services.scheduling_aggregation import aggregate_due_cycles
@@ -24,6 +25,12 @@ async def run_scheduled(env: Any, scheduled_at: datetime) -> None:
             await aggregate_due_cycles(env.DB, scheduled_at)
         except Exception as exc:
             print(f"scheduling: 調整回の取得に失敗しました: {exc}")
+
+    try:
+        await dispatch_calendar_events(env)
+    except Exception:
+        # 認証情報を含む可能性があるため例外の本文は記録しない。
+        print("calendar: 共有カレンダーの登録処理に失敗しました")
 
     token = getattr(env, "DISCORD_BOT_TOKEN", None)
     if not isinstance(token, str) or not token:

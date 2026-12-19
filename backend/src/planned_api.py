@@ -59,6 +59,7 @@ EVENT_DETAIL = {
 }
 ACTIVITY_REGISTRATION = {
     "kind": "activity",
+    "register_google_calendar": True,
     "cycle_id": CYCLE_ID,
     "candidate_id": "cand_23",
     "title": CYCLE_TITLE,
@@ -68,6 +69,7 @@ ACTIVITY_REGISTRATION = {
 }
 EVENT_REGISTRATION = {
     "kind": "event",
+    "register_google_calendar": True,
     "title": EVENT["title"],
     "location": EVENT_LOCATION,
     "occurrences": EVENT_OCCURRENCES,
