@@ -60,7 +60,7 @@ export default function CandidateEditor({ month, value, onChange, onReview, disa
     if (dates.has(date)) {
       onChange(value.filter((candidate) => candidate.date !== date));
     } else {
-      onChange([...value, { date, start: "", end: "" }]);
+      onChange([...value, { date, start: "17:00", end: "20:00" }]);
     }
   }
 

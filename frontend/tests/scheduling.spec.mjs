@@ -113,8 +113,10 @@ for (const [device, viewport] of [
     const review = page.getByRole("button", { name: "確認へ進む" });
     await expect(review).toBeDisabled();
     await page.getByRole("button", { name: /1月8日/ }).click();
-    await expect(review).toBeDisabled();
+    await expect(review).toBeEnabled();
     const firstDate = page.getByRole("group", { name: /1月8日/ });
+    await expect(firstDate.getByLabel("開始")).toHaveValue("17:00");
+    await expect(firstDate.getByLabel("終了")).toHaveValue("20:00"); 
     await firstDate.getByLabel("開始").fill("17:00");
     await firstDate.getByLabel("終了").fill("16:00");
     await expect(review).toBeDisabled();
