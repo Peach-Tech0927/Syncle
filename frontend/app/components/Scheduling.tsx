@@ -54,6 +54,8 @@ export function Scheduling() {
     .split("-")
     .map((p) => Number(p));
 
+  const allAnswered = mockCycle.candidates.every((c) => answers[c.id]);
+
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -143,14 +145,34 @@ export function Scheduling() {
                   </div>
                 ))}
 
-                <button onClick={markRestUnavailable}>
+                <button
+                  onClick={markRestUnavailable}
+                  style={{
+                    border: "1px solid #A1A1AA",
+                    borderRadius: "999px",
+                    backgroundColor: "#FFFFFF",
+                    width: "100%",
+                    height: "44px",
+                    fontWeight: "bold",
+                  }}
+                >
                   未回答を参加不可にする
                 </button>
                 <button
                   onClick={submitAnswers}
-                  disabled={!mockCycle.candidates.every((c) => answers[c.id])}
+                  disabled={!allAnswered}
+                  style={{
+                    border: "1px solid #E3E3E6",
+                    borderRadius: "999px",
+                    backgroundColor: allAnswered ? "#F74EA8" : "#E3E3E6",
+                    fontWeight: allAnswered ? "bold" : "normal",
+                    padding: "9px",
+                    width: "88px",
+                    height: "44px",
+                    marginTop: "9px",
+                  }}
                 >
-                  回答を送信
+                  送信
                 </button>
                 <p>全候補日に回答すると送信できます。</p>
               </TCard>
