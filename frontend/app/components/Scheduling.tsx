@@ -68,7 +68,7 @@ export function Scheduling() {
       </select>
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
         <p>
-          {month.slice(0, 4)}年{month.slice(5, 7)}月
+          {Number(month.slice(0, 4))}年{Number(month.slice(5, 7))}月
         </p>
         <span className="status-label">受付中</span>
       </div>
