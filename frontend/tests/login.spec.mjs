@@ -87,6 +87,18 @@ for (const [label, response] of [["logged out", { status: 401 }], ["unverifiable
   });
 }
 
+test("signed-in members without organizer permission can log out from the public list", async ({ page }) => {
+  await page.route("**/api/me", (route) => route.fulfill({ status: 403 }));
+  await page.goto("/check");
+  const banner = page.getByRole("banner");
+  await banner.getByRole("button", { name: "ログアウト" }).click();
+  const dialog = page.getByRole("dialog", { name: "ログアウトしますか？" });
+  await expect(dialog).toContainText("他のアプリからもログアウト");
+  await expect(dialog).not.toContainText("入力内容");
+  await expect(banner.getByRole("link", { name: "ログイン", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "画面メニュー" }).getByRole("link")).toHaveCount(1);
+});
+
 test("login never navigates to an arbitrary return URL", async ({ page }) => {
   for (const returnTo of ["https://example.com", "//example.com", "/register/../other", "/login"]) {
     await page.goto("/login?" + new URLSearchParams({ returnTo }));
@@ -122,7 +134,7 @@ for (const width of [390, 1280]) {
     const dialog = page.getByRole("dialog", { name: "ログアウトしますか？" });
     await page.goto("/check");
     await expect(page.getByRole("link", { name: "日程登録" })).toBeVisible();
-    await expect(logout).toHaveCount(0);
+    await expect(logout).toBeVisible();
     await expect(page.getByRole("link", { name: "ログイン", exact: true })).toHaveCount(0);
     expect(checks).toBe(1);
     await page.getByRole("link", { name: "日程登録" }).click();
@@ -158,6 +170,7 @@ for (const width of [390, 1280]) {
       navigation: true,
     }]);
     await expect(logout).toHaveCount(0);
+    await expect(page.getByRole("banner").getByRole("link", { name: "ログイン", exact: true })).toBeVisible();
     expect(checks).toBe(4);
     await page.goBack();
     await expect(page.getByRole("heading", { name: "運営ログイン" })).toBeVisible();
