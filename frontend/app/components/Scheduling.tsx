@@ -59,30 +59,77 @@ export function Scheduling() {
 
       {mockCycle.target_month === month ? (
         <>
-          <p>回答画面（仮）</p>
-          <p>
-            {mockCycle.progress.submitted}/{mockCycle.progress.total}
-            人が回答済み
-          </p>
           <p>回答締め切り {formatDateTime(mockCycle.answer_deadline_at)}</p>
-          <p>自動調整期限 {formatDateTime(mockCycle.decision_deadline_at)}</p>
-          <button onClick={() => setMode("available")}>参加可</button>
-          <button onClick={() => setMode("unavailable")}>参加不可</button>
-          <p>{mode}</p>
-          <button onClick={markRestUnavailable}>未回答を参加不可にする</button>
-          <button
-            onClick={submitAnswers}
-            disabled={!mockCycle.candidates.every((c) => answers[c.id])}
-          >
-            回答を送信
-          </button>
-          <CandidateCalendar
-            year={calendarYear}
-            month={calendarMonth}
-            candidates={mockCycle.candidates}
-            answers={answers}
-            onSelect={(id) => setAnswers({ ...answers, [id]: mode })}
-          />
+
+          {/* 親：この中の「左」と「右」が横に並ぶ */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "16px" }}>
+            {/* 左 */}
+            <div style={{ flex: "3 1 600px" }}>
+              <p>
+                「参加可」か「参加不可」を選び、カレンダーの候補日を押してください。
+              </p>
+
+              {/* ボタンの行 */}
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button
+                  onClick={() => setMode("available")}
+                  style={{
+                    border:
+                      mode === "available"
+                        ? "3px solid #A1A1AA"
+                        : "1px solid #A1A1AA",
+                    borderRadius: "999px",
+                    backgroundColor: "#FFEBF3",
+                    padding: "9px",
+                  }}
+                >
+                  参加可
+                </button>
+                <button
+                  onClick={() => setMode("unavailable")}
+                  style={{
+                    border:
+                      mode === "unavailable"
+                        ? "3px solid #A1A1AA"
+                        : "1px solid #A1A1AA",
+                    borderRadius: "999px",
+                    backgroundColor: "#FFEBF3",
+                    padding: "9px",
+                  }}
+                >
+                  参加不可
+                </button>
+              </div>
+
+              <CandidateCalendar
+                year={calendarYear}
+                month={calendarMonth}
+                candidates={mockCycle.candidates}
+                answers={answers}
+                onSelect={(id) => setAnswers({ ...answers, [id]: mode })}
+              />
+            </div>
+
+            {/* 右 */}
+            <div style={{ flex: "1 1 200px" }}>
+              <p>
+                {mockCycle.progress.submitted}/{mockCycle.progress.total}
+                人が回答済み
+              </p>
+              <p>
+                自動調整期限 {formatDateTime(mockCycle.decision_deadline_at)}
+              </p>
+              <button onClick={markRestUnavailable}>
+                未回答を参加不可にする
+              </button>
+              <button
+                onClick={submitAnswers}
+                disabled={!mockCycle.candidates.every((c) => answers[c.id])}
+              >
+                回答を送信
+              </button>
+            </div>
+          </div>
         </>
       ) : (
         <p>受付準備（仮）</p>
