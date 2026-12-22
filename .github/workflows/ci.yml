@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   push:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -83,15 +83,16 @@ jobs:
   deploy:
     name: Deploy to Cloudflare
     needs: tests
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: production
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
     env:
-      PRODUCTION_URL: https://circle-battle-team-a.peach-tech.dev
+      DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+      DEPLOY_URL: ${{ github.ref_name == 'main' && 'https://circle-battle-team-a.peach-tech.dev' || vars.STAGING_URL }}
     # テストの完了順は push 順と異なる。実行中の移行を中断せず、待機中の新版も残す。
     concurrency:
-      group: circle-battle-team-a-production
+      group: circle-battle-team-a-${{ github.ref_name == 'main' && 'production' || 'staging' }}
       queue: max
     defaults:
       run:
@@ -120,28 +121,29 @@ jobs:
 
       - name: Prepare Python Worker and static assets
         run: |
+          : "${DEPLOY_URL:?Missing deployment URL}"
           test -s ../frontend/build/client/index.html
           uv sync --locked
           npm install --no-save --package-lock=false "wrangler@$WRANGLER_VERSION"
-          uv run --locked pywrangler deploy --env production --keep-vars --dry-run
+          uv run --locked pywrangler deploy --env "$DEPLOY_ENV" --keep-vars --dry-run
 
-      - name: Check current main before changing production
+      - name: Check the current deployment branch
         id: head
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
-          if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Could not determine the current main commit"
+          branch_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')
+          if [[ ! "$branch_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not determine the current $GITHUB_REF_NAME commit"
             exit 1
           fi
-          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+          if [[ "$branch_sha" == "$GITHUB_SHA" ]]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Skipping outdated commit $GITHUB_SHA (main is $main_sha)"
+            echo "::notice::Skipping outdated commit $GITHUB_SHA ($GITHUB_REF_NAME is $branch_sha)"
           fi
 
-      - name: Apply production D1 migrations
+      - name: Apply D1 migrations
         id: migrate
         if: steps.head.outputs.current == 'true'
         env:
@@ -150,7 +152,7 @@ jobs:
         run: |
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
           : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
-          uv run --locked pywrangler d1 migrations apply DB --env production --remote
+          uv run --locked pywrangler d1 migrations apply DB --env "$DEPLOY_ENV" --remote
 
       - name: Deploy Python Worker and static assets
         id: publish
@@ -158,12 +160,12 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: uv run --locked pywrangler deploy --env production --keep-vars
+        run: uv run --locked pywrangler deploy --env "$DEPLOY_ENV" --keep-vars
 
       - name: Check /check
         if: steps.publish.outcome == 'success'
-        run: uv run --locked python scripts/check_deployment.py "$PRODUCTION_URL" /check
+        run: uv run --locked python scripts/check_deployment.py "$DEPLOY_URL" /check
 
       - name: Check /health/db
         if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
-        run: uv run --locked python scripts/check_deployment.py "$PRODUCTION_URL" /health/db
+        run: uv run --locked python scripts/check_deployment.py "$DEPLOY_URL" /health/db
