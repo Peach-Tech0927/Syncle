@@ -51,6 +51,24 @@
         // Discord 通知と Google カレンダーの詳細リンクの起点。
         "APP_ORIGIN": "https://circle-battle-team-a.peach-tech.dev"
       }
+    },
+    "staging": {
+      "name": "circle-battle-team-a-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "circle-battle-team-a-staging-db",
+          "database_id": "8410cc41-6a2f-486a-aef0-f9e24b548afa"
+        }
+      ],
+      "vars": {
+        "SCHEDULING_EXCLUDED_DATES": ""
+      },
+      "triggers": {
+        "crons": []
+      }
     }
   },
   "triggers": {
